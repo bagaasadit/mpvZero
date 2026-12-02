@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android-brightgreen.svg" />
   <img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" />
-  <img src="https://img.shields.io/github/v/release/bagaasadit/mpv-infinity.svg?logo=github&label=Release&cacheSeconds=3600" />
+  <img src="https://img.shields.io/github/v/release/bagaasadit/mpvZero.svg?logo=github&label=Release&cacheSeconds=3600" />
 </p>
 
 ---

@@ -66,7 +66,7 @@ import app.infinity.mpvz.ui.utils.LocalBackStack
 import kotlinx.serialization.Serializable
 
 /**
- * Minimalist, dedicated launcher home screen for mpv-infinity.
+ * Minimalist, dedicated launcher home screen for mpvZero.
  * Provides quick access to URL streaming, SAF media file picking, and app settings.
  */
 @Serializable

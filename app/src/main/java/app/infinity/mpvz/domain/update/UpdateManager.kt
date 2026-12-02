@@ -280,8 +280,8 @@ class UpdateManager(
   private fun apkCacheDir(): File = context.externalCacheDir ?: context.cacheDir
 
   companion object {
-    private const val STABLE_RELEASE_URL = "https://api.github.com/repos/bagaasadit/mpv-infinity/releases/latest"
-    private const val PREVIEW_RELEASE_URL = "https://raw.githubusercontent.com/bagaasadit/mpv-infinity/main/latest.json"
+    private const val STABLE_RELEASE_URL = "https://api.github.com/repos/bagaasadit/mpvZero/releases/latest"
+    private const val PREVIEW_RELEASE_URL = "https://raw.githubusercontent.com/bagaasadit/mpvZero/main/latest.json"
     private const val LEGACY_IGNORED_VERSION_KEY = "ignored_version"
     private val PREVIEW_TAG_REGEX = Regex("""(?:preview-)?r(\d+)""", RegexOption.IGNORE_CASE)
     private val SUPPORTED_ARCHITECTURES = setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")

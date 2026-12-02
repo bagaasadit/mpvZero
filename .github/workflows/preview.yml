@@ -31,7 +31,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PREVIEW_MANIFEST_URL: https://bagaasadit.github.io/mpv-infinity/latest.json
+          PREVIEW_MANIFEST_URL: https://bagaasadit.github.io/mpvZero/latest.json
         run: |
           set -euo pipefail
 
@@ -201,7 +201,7 @@ jobs:
       - name: Stage GitHub Pages preview site
         if: steps.activity.outputs.should_build == 'true'
         env:
-          SITE_BASE_URL: https://bagaasadit.github.io/mpv-infinity
+          SITE_BASE_URL: https://bagaasadit.github.io/mpvZero
         shell: bash
         run: |
           set -euo pipefail
