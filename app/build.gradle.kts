@@ -127,7 +127,7 @@ android {
         storeFile = resolvedFile
         storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: keystoreProperties.getProperty("storePassword")
         keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
-        keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
+        keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: System.getenv("KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
         enableV1Signing = true
         enableV2Signing = true
         enableV3Signing = true

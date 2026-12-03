@@ -124,6 +124,13 @@ jobs:
         if: steps.activity.outputs.should_build == 'true'
         run: chmod +x ./gradlew
 
+      - name: Run unit tests
+        if: steps.activity.outputs.should_build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew testStandardDebugUnitTest --stacktrace --no-daemon --max-workers=2
+
       - name: Build selected preview APKs
         if: steps.activity.outputs.should_build == 'true'
         shell: bash
@@ -138,17 +145,22 @@ jobs:
       - name: Sign and verify preview APKs
         if: steps.activity.outputs.should_build == 'true'
         shell: bash
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
 
-          if [[ -z "${{ secrets.SIGNING_KEYSTORE }}" || -z "${{ secrets.SIGNING_KEY_ALIAS }}" || -z "${{ secrets.SIGNING_STORE_PASSWORD }}" || -z "${{ secrets.KEY_PASSWORD }}" ]]; then
+          if [[ -z "${SIGNING_KEYSTORE:-}" || -z "${SIGNING_KEY_ALIAS:-}" || -z "${SIGNING_STORE_PASSWORD:-}" || -z "${SIGNING_KEY_PASSWORD:-}" ]]; then
             echo "Required signing secrets are missing; refusing to publish unsigned preview APKs."
             exit 1
           fi
 
           test -x "$apksigner"
-          printf '%s' "${{ secrets.SIGNING_KEYSTORE }}" | base64 --decode > release.keystore
+          printf '%s' "$SIGNING_KEYSTORE" | base64 --decode > release.keystore
           trap 'rm -f release.keystore' EXIT
 
           sign_apk() {
@@ -163,9 +175,9 @@ jobs:
 
             "$apksigner" sign \
               --ks release.keystore \
-              --ks-key-alias "${{ secrets.SIGNING_KEY_ALIAS }}" \
-              --ks-pass "pass:${{ secrets.SIGNING_STORE_PASSWORD }}" \
-              --key-pass "pass:${{ secrets.KEY_PASSWORD }}" \
+              --ks-key-alias "$SIGNING_KEY_ALIAS" \
+              --ks-pass "pass:$SIGNING_STORE_PASSWORD" \
+              --key-pass "pass:$SIGNING_KEY_PASSWORD" \
               --out "$signed" \
               "$unsigned"
             "$apksigner" verify --verbose "$signed"

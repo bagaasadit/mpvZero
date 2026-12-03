@@ -82,7 +82,9 @@ import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.LocalShowSettingsBackArrow
 import app.infinity.mpvz.ui.utils.currentMpvConfigOverrideOptions
 import app.infinity.mpvz.ui.utils.popSafely
+import app.infinity.mpvz.utils.launchSafely
 import app.infinity.mpvz.utils.media.copyFontsFromDirectory
+import app.infinity.mpvz.utils.openUrlSafely
 import app.infinity.mpvz.utils.media.loadCustomFontEntries
 import app.infinity.mpvz.utils.media.resolveSubtitleStorageDirectory
 import com.github.k1rakishou.fsaf.FileManager
@@ -446,7 +448,7 @@ object SubtitlesPreferencesScreen : Screen {
                     tint = MaterialTheme.colorScheme.primary,
                   )
                 },
-                onClick = { fontFolderPicker.launch(null) },
+                onClick = { fontFolderPicker.launchSafely(null, context) },
               )
 
               PreferenceDivider()
@@ -1157,8 +1159,7 @@ object SubtitlesPreferencesScreen : Screen {
                   fontWeight = FontWeight.Bold,
                   modifier =
                     Modifier.clickable {
-                      val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://sub.wyzie.io"))
-                      context.startActivity(intent)
+                      context.openUrlSafely("https://sub.wyzie.io")
                     },
                 )
               }

@@ -66,25 +66,29 @@ internal class MpvInfinitySubtitleHubApiSources(
     }
   }
 
+  fun isAuthenticatedSubtitle(subtitle: OnlineSubtitle): Boolean =
+    subtitle.metadata.containsKey(AUTHENTICATED_SOURCE_METADATA_KEY)
+
   fun authenticateDownload(
     subtitle: OnlineSubtitle,
+    targetUrl: String = subtitle.url,
     builder: Request.Builder,
   ) {
     when (val source = subtitle.metadata[AUTHENTICATED_SOURCE_METADATA_KEY]) {
       MpvInfinitySubtitleHubSources.JIMAKU_KEY -> {
-        requireProviderHost(subtitle.url, "Jimaku", "jimaku.cc")
+        requireProviderHost(targetUrl, "Jimaku", "jimaku.cc")
         builder.header("Authorization", apiKey(source))
       }
       MpvInfinitySubtitleHubSources.SUBSOURCE_KEY -> {
-        requireProviderHost(subtitle.url, "SubSource", "api.subsource.net")
+        requireProviderHost(targetUrl, "SubSource", "api.subsource.net")
         builder.header("X-API-Key", apiKey(source))
       }
       MpvInfinitySubtitleHubSources.SUBS_RO_KEY -> {
-        requireProviderHost(subtitle.url, "Subs.ro", "subs.ro")
+        requireProviderHost(targetUrl, "Subs.ro", "subs.ro")
         builder.header("X-Subs-Api-Key", apiKey(source))
       }
       MpvInfinitySubtitleHubSources.SUBX_KEY -> {
-        requireProviderHost(subtitle.url, "SubX", "subx-api.duckdns.org")
+        requireProviderHost(targetUrl, "SubX", "subx-api.duckdns.org")
         builder.header("Authorization", "Bearer ${apiKey(source)}")
       }
     }

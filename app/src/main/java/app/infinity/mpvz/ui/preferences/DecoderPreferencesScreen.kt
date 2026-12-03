@@ -65,6 +65,7 @@ import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.LocalShowSettingsBackArrow
 import app.infinity.mpvz.ui.utils.popSafely
 import app.infinity.mpvz.utils.device.VulkanCapabilities
+import app.infinity.mpvz.utils.openUrlSafely
 import kotlinx.serialization.Serializable
 import me.zhanghai.compose.preference.ListPreference
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
@@ -364,8 +365,7 @@ object DecoderPreferencesScreen : Screen {
                       textDecoration = TextDecoration.Underline,
                       modifier =
                         Modifier.clickable {
-                          val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/bloc97/Anime4K"))
-                          context.startActivity(intent)
+                          context.openUrlSafely("https://github.com/bloc97/Anime4K")
                         },
                     )
                   }

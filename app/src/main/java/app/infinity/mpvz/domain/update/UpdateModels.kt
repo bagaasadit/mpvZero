@@ -11,6 +11,7 @@ package app.infinity.mpvz.domain.update
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 enum class AppUpdateChannel {
   STABLE,
@@ -57,4 +58,29 @@ data class Asset(
   @SerialName("size") val size: Long,
   @SerialName("content_type") val contentType: String,
   @SerialName("sha256") val sha256: String? = null,
+  @SerialName("digest") val digest: String? = null,
 )
+
+private val HEX_64_REGEX = Regex("^[0-9a-f]{64}$", RegexOption.IGNORE_CASE)
+private val CHECKSUM_LINE_REGEX = Regex("""^\s*([0-9a-f]{64})\s+\*?([^\s/\\]+)\s*$""", RegexOption.IGNORE_CASE)
+
+fun Asset.resolvedSha256(releaseBody: String? = null): String? {
+  val direct = sha256?.trim()?.lowercase(Locale.ROOT)
+  if (direct != null && HEX_64_REGEX.matches(direct)) return direct
+
+  val normalizedDigest = digest?.trim()?.removePrefix("sha256:")?.trim()?.lowercase(Locale.ROOT)
+  if (normalizedDigest != null && HEX_64_REGEX.matches(normalizedDigest)) return normalizedDigest
+
+  if (!releaseBody.isNullOrBlank()) {
+    val assetLeafName = name.substringAfterLast('/').substringAfterLast('\\')
+    for (line in releaseBody.lineSequence()) {
+      val match = CHECKSUM_LINE_REGEX.matchEntire(line) ?: continue
+      val candidateHash = match.groupValues[1].lowercase(Locale.ROOT)
+      val candidateName = match.groupValues[2]
+      if (candidateName.equals(assetLeafName, ignoreCase = true)) {
+        return candidateHash
+      }
+    }
+  }
+  return null
+}

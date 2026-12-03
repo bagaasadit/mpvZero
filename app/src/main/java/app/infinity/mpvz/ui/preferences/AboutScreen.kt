@@ -77,6 +77,7 @@ import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.LocalShowSettingsBackArrow
 import app.infinity.mpvz.ui.utils.popSafely
 import app.infinity.mpvz.utils.clipboard.SafeClipboard
+import app.infinity.mpvz.utils.openUrlSafely
 import java.util.Locale
 import kotlinx.serialization.Serializable
 
@@ -234,12 +235,7 @@ object AboutScreen : Screen {
 
                 Button(
                   onClick = {
-                    context.startActivity(
-                      Intent(
-                        Intent.ACTION_VIEW,
-                        githubRepoUrl.toUri(),
-                      ),
-                    )
+                    context.openUrlSafely(githubRepoUrl)
                   },
                   modifier =
                     Modifier
@@ -553,9 +549,7 @@ object LibrariesScreen : Screen {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .clickable {
-                  context.startActivity(
-                    Intent(Intent.ACTION_VIEW, library.url.toUri()),
-                  )
+                  context.openUrlSafely(library.url)
                 },
             colors =
               CardDefaults.cardColors(

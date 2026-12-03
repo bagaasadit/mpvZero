@@ -78,6 +78,7 @@ import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.LocalShowSettingsBackArrow
 import app.infinity.mpvz.ui.utils.popSafely
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
+import app.infinity.mpvz.utils.launchSafely
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -412,7 +413,7 @@ object AdvancedPreferencesScreen : Screen {
                   )
                 },
                 onClick = {
-                  exportLauncher.launch(settingsManager.getDefaultExportFilename())
+                  exportLauncher.launchSafely(settingsManager.getDefaultExportFilename(), context)
                 },
               )
 
@@ -435,7 +436,7 @@ object AdvancedPreferencesScreen : Screen {
                   )
                 },
                 onClick = {
-                  importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*"))
+                  importLauncher.launchSafely(arrayOf("text/xml", "application/xml", "*/*"), context)
                 },
               )
             }
@@ -471,7 +472,7 @@ object AdvancedPreferencesScreen : Screen {
                     tint = MaterialTheme.colorScheme.primary,
                   )
                 },
-                onClick = { storageRootPicker.launch(null) },
+                onClick = { storageRootPicker.launchSafely(null, context) },
               )
 
               if (baseStorageFolder.isNotEmpty()) {

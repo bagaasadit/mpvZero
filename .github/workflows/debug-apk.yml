@@ -35,10 +35,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build ${{ inputs.flavor || 'standard' }} ${{ inputs.build_type || 'debug' }} APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -61,8 +66,11 @@ jobs:
         run: |
           chmod +x ./gradlew
           TARGET_ABI="${{ inputs.target_abi || 'arm64-v8a' }}"
-          ABI_ARGS=""
-          if [[ "$TARGET_ABI" != "all" ]]; then ABI_ARGS="-PtargetAbi=$TARGET_ABI"; fi
+          if [[ "$TARGET_ABI" == "all" ]]; then
+            ABI_ARGS="-PtargetAbi=arm64-v8a,armeabi-v7a,x86,x86_64"
+          else
+            ABI_ARGS="-PtargetAbi=$TARGET_ABI"
+          fi
           ./gradlew testStandardDebugUnitTest $ABI_ARGS --stacktrace --no-daemon --max-workers=2
       - name: Build APK
         run: |
@@ -91,8 +99,11 @@ jobs:
           BUILD_TYPE="${{ inputs.build_type || 'debug' }}"
           FLAVOR="${{ inputs.flavor || 'standard' }}"
           TARGET_ABI="${{ inputs.target_abi || 'arm64-v8a' }}"
-          ABI_ARGS=""
-          if [[ "$TARGET_ABI" != "all" ]]; then ABI_ARGS="-PtargetAbi=$TARGET_ABI"; fi
+          if [[ "$TARGET_ABI" == "all" ]]; then
+            ABI_ARGS="-PtargetAbi=arm64-v8a,armeabi-v7a,x86,x86_64"
+          else
+            ABI_ARGS="-PtargetAbi=$TARGET_ABI"
+          fi
           if [[ "$BUILD_TYPE" == "release" ]]; then
             case "$FLAVOR" in
               standard) ./gradlew assembleStandardRelease $ABI_ARGS --stacktrace --no-daemon --max-workers=2 2>&1 | tee /tmp/gradle_build.log || report_err ;;
@@ -106,8 +117,38 @@ jobs:
               no_vulkan) ./gradlew assembleNoVulkanDebug $ABI_ARGS --stacktrace --no-daemon --max-workers=2 2>&1 | tee /tmp/gradle_build.log || report_err ;;
             esac
           fi
+      - name: Sign release APKs when signing secrets are available
+        if: ${{ (inputs.build_type || 'debug') == 'release' }}
+        shell: bash
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SIGNING_KEYSTORE:-}" || -z "${SIGNING_KEY_ALIAS:-}" || -z "${SIGNING_STORE_PASSWORD:-}" || -z "${SIGNING_KEY_PASSWORD:-}" ]]; then
+            echo "Signing secrets unavailable; leaving manual release APK unsigned."
+            exit 0
+          fi
+          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          printf '%s' "$SIGNING_KEYSTORE" | base64 --decode > release.keystore
+          trap 'rm -f release.keystore' EXIT
+          while IFS= read -r -d '' unsigned; do
+            signed="${unsigned%-unsigned.apk}.apk"
+            "$apksigner" sign \
+              --ks release.keystore \
+              --ks-key-alias "$SIGNING_KEY_ALIAS" \
+              --ks-pass "pass:$SIGNING_STORE_PASSWORD" \
+              --key-pass "pass:$SIGNING_KEY_PASSWORD" \
+              --out "$signed" \
+              "$unsigned"
+            "$apksigner" verify --verbose "$signed"
+            rm -f "$unsigned"
+          done < <(find app/build/outputs/apk -type f -name '*-unsigned.apk' -print0)
       - name: Upload APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mpvZero-${{ inputs.flavor || 'standard' }}-${{ inputs.build_type || 'debug' }}
           path: app/build/outputs/apk/**/*.apk

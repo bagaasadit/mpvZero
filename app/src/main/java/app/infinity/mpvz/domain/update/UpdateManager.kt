@@ -10,6 +10,8 @@
 package app.infinity.mpvz.domain.update
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import app.infinity.mpvz.BuildConfig
 import app.infinity.mpvz.network.SharedHttpClient
@@ -20,11 +22,15 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class UpdateManager(
@@ -34,6 +40,7 @@ class UpdateManager(
     SharedHttpClient.derive {
       connectTimeout(20, TimeUnit.SECONDS)
       readTimeout(60, TimeUnit.SECONDS)
+      followSslRedirects(false)
     }
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -106,10 +113,29 @@ class UpdateManager(
 
   private suspend fun getLatestRelease(url: String): Release =
     withContext(Dispatchers.IO) {
+      if (!isTrustedUpdateUrl(url)) {
+        throw IOException("Untrusted update metadata URL")
+      }
       val request = Request.Builder().url(url).header("Cache-Control", "no-cache").build()
       client.newCall(request).execute().use { response ->
         if (!response.isSuccessful) throw IOException("Unexpected code $response")
-        val responseBody = response.body.string()
+        val responseBody =
+          response.body.use { body ->
+            val stream = body.byteStream()
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+              val read = stream.read(buffer)
+              if (read == -1) break
+              total += read
+              if (total > MAX_METADATA_BYTES) {
+                throw IOException("Update metadata exceeds size limit")
+              }
+              out.write(buffer, 0, read)
+            }
+            out.toString(Charsets.UTF_8.name())
+          }
         json.decodeFromString<Release>(responseBody)
       }
     }
@@ -152,7 +178,8 @@ class UpdateManager(
       url = asset.downloadUrl,
       destination = destination,
       expectedSize = asset.size,
-      expectedSha256 = asset.sha256,
+      expectedSha256 = asset.resolvedSha256(release.body),
+      requireSha256 = release.isPreview,
     )
   }
 
@@ -169,8 +196,17 @@ class UpdateManager(
     destination: File,
     expectedSize: Long,
     expectedSha256: String?,
+    requireSha256: Boolean,
   ): Flow<Float> =
     flow {
+      if (!isTrustedUpdateUrl(url)) {
+        throw IOException("Untrusted APK download URL")
+      }
+      val expectedHash = expectedSha256?.trim()?.takeIf { it.isNotEmpty() }
+      if (requireSha256 && expectedHash == null) {
+        throw IOException("Missing required SHA-256 digest for preview APK")
+      }
+
       destination.parentFile?.mkdirs()
       val partFile = File(destination.parentFile, "${destination.name}.part")
       if (partFile.exists()) partFile.delete()
@@ -182,6 +218,9 @@ class UpdateManager(
 
           response.body.use { body ->
             val contentLength = body.contentLength()
+            if (contentLength > MAX_APK_BYTES) {
+              throw IOException("APK exceeds maximum allowed size")
+            }
             val inputStream = body.byteStream()
             val digest = MessageDigest.getInstance("SHA-256")
             var totalBytesRead: Long = 0
@@ -197,9 +236,12 @@ class UpdateManager(
                 }
 
               while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                totalBytesRead += bytesRead
+                if (totalBytesRead > MAX_APK_BYTES) {
+                  throw IOException("Downloaded APK exceeds maximum allowed size")
+                }
                 outputStream.write(buffer, 0, bytesRead)
                 digest.update(buffer, 0, bytesRead)
-                totalBytesRead += bytesRead
                 val progress =
                   if (effectiveTotal > 0L) {
                     ((totalBytesRead.toFloat() / effectiveTotal.toFloat()) * 100f).coerceIn(0f, 99.9f)
@@ -220,12 +262,14 @@ class UpdateManager(
             if (expectedSize > 0L && totalBytesRead != expectedSize) {
               throw IOException("Downloaded APK size mismatch ($totalBytesRead / $expectedSize bytes)")
             }
-            val expectedHash = expectedSha256?.trim()?.takeIf { it.isNotEmpty() }
             if (expectedHash != null) {
-              val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+              val actualHash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
               if (!actualHash.equals(expectedHash, ignoreCase = true)) {
                 throw IOException("APK SHA-256 verification failed")
               }
+            }
+            if (!verifyApkPackageAndSignature(partFile)) {
+              throw IOException("Downloaded APK failed package or signature verification")
             }
 
             if (destination.exists() && !destination.delete()) {
@@ -253,9 +297,27 @@ class UpdateManager(
     val asset = selectBestApkAsset(release.assets) ?: return null
     val safeName = runCatching { safeApkName(asset.name) }.getOrNull() ?: return null
     val file = File(apkCacheDir(), safeName)
-    if (!file.exists()) return null
+    if (!file.exists() || !file.isFile) return null
     val length = file.length()
-    if (length <= 0L || (asset.size > 0L && length != asset.size)) {
+    if (length <= 0L || length > MAX_APK_BYTES || (asset.size > 0L && length != asset.size)) {
+      runCatching { file.delete() }
+      return null
+    }
+
+    val expectedHash = asset.resolvedSha256(release.body)
+    if (release.isPreview && expectedHash == null) {
+      runCatching { file.delete() }
+      return null
+    }
+    if (expectedHash != null) {
+      val actualHash = runCatching { computeFileSha256(file) }.getOrNull()
+      if (actualHash == null || !actualHash.equals(expectedHash, ignoreCase = true)) {
+        runCatching { file.delete() }
+        return null
+      }
+    }
+
+    if (!verifyApkPackageAndSignature(file)) {
       runCatching { file.delete() }
       return null
     }
@@ -268,6 +330,7 @@ class UpdateManager(
       return
     }
 
+    runCatching { apkCacheDir().deleteRecursively() }
     listOfNotNull(context.externalCacheDir, context.cacheDir).forEach { dir ->
       dir.listFiles()?.forEach { file ->
         if (file.name.endsWith(".apk") || file.name.endsWith(".apk.part")) {
@@ -277,14 +340,85 @@ class UpdateManager(
     }
   }
 
-  private fun apkCacheDir(): File = context.externalCacheDir ?: context.cacheDir
+  private fun apkCacheDir(): File = File(context.cacheDir, "updates")
+
+  private fun computeFileSha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(16 * 1024)
+    FileInputStream(file).use { input ->
+      while (true) {
+        val read = input.read(buffer)
+        if (read == -1) break
+        digest.update(buffer, 0, read)
+      }
+    }
+    return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun verifyApkPackageAndSignature(apkFile: File): Boolean =
+    runCatching {
+      val flags =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+          PackageManager.GET_SIGNATURES
+        }
+      val pm = context.packageManager
+      val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+      if (archiveInfo.packageName != context.packageName) return false
+
+      val installedInfo = pm.getPackageInfo(context.packageName, flags)
+      val installedSigners = extractCertificateSha256Set(installedInfo)
+      if (installedSigners.isEmpty()) return false
+      val archiveSigners = extractCertificateSha256Set(archiveInfo)
+      archiveSigners.any { signer -> signer in installedSigners }
+    }.getOrDefault(false)
+
+  @Suppress("DEPRECATION")
+  private fun extractCertificateSha256Set(packageInfo: PackageInfo): Set<String> {
+    val rawSigners =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val signingInfo = packageInfo.signingInfo ?: return emptySet()
+        val current = signingInfo.apkContentsSigners
+        if (!current.isNullOrEmpty()) current else signingInfo.signingCertificateHistory
+      } else {
+        packageInfo.signatures
+      } ?: return emptySet()
+
+    return rawSigners.mapTo(linkedSetOf()) { signature ->
+      MessageDigest
+        .getInstance("SHA-256")
+        .digest(signature.toByteArray())
+        .joinToString("") { "%02x".format(Locale.ROOT, it) }
+    }
+  }
 
   companion object {
     private const val STABLE_RELEASE_URL = "https://api.github.com/repos/bagaasadit/mpvZero/releases/latest"
-    private const val PREVIEW_RELEASE_URL = "https://raw.githubusercontent.com/bagaasadit/mpvZero/main/latest.json"
+    internal const val PREVIEW_RELEASE_URL = "https://bagaasadit.github.io/mpvZero/latest.json"
     private const val LEGACY_IGNORED_VERSION_KEY = "ignored_version"
+    private const val MAX_METADATA_BYTES = 2 * 1024 * 1024
+    private const val MAX_APK_BYTES = 512L * 1024 * 1024
     private val PREVIEW_TAG_REGEX = Regex("""(?:preview-)?r(\d+)""", RegexOption.IGNORE_CASE)
     private val SUPPORTED_ARCHITECTURES = setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    private val TRUSTED_UPDATE_HOSTS =
+      setOf(
+        "github.com",
+        "api.github.com",
+        "bagaasadit.github.io",
+        "raw.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+      )
+
+    internal fun isTrustedUpdateUrl(rawUrl: String): Boolean {
+      val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
+      if (!parsed.isHttps) return false
+      val host = parsed.host.lowercase(Locale.ROOT)
+      return host in TRUSTED_UPDATE_HOSTS || host.endsWith(".githubusercontent.com")
+    }
 
     internal fun selectBestApkAsset(assets: List<Asset>): Asset? {
       val deviceArch = getDeviceArchitecture()

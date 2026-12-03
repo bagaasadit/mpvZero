@@ -10,6 +10,7 @@
 package app.infinity.mpvz.preferences
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Xml
 import app.infinity.mpvz.BuildConfig
@@ -19,6 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlSerializer
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -52,6 +56,45 @@ class SettingsManager(
     private const val TYPE_BOOLEAN = "boolean"
     private const val TYPE_STRING_SET = "stringSet"
     private const val STRING_SET_SEPARATOR = "|||"
+    private const val MAX_IMPORT_BYTES = 4 * 1024 * 1024
+    private const val MAX_IMPORT_ENTRIES = 2000
+
+    private val EXPORT_EXCLUDED_KEYS =
+      setOf(
+        BrowserPreferences.ONBOARDING_COMPLETED_KEY,
+        "betaseries_api_key",
+        "jimaku_api_key",
+        "subdl_api_key",
+        "subsource_api_key",
+        "subs_ro_api_key",
+        "subx_api_key",
+        "wyzie_api_key",
+      )
+
+    private val IMPORT_BLOCKED_KEYS =
+      EXPORT_EXCLUDED_KEYS +
+        setOf(
+          "mpv.conf",
+          "input.conf",
+          "mpv_conf_overrides",
+          "enable_lua_scripts",
+          "selected_lua_scripts",
+          "mpv_conf_storage_location_uri",
+        )
+
+    internal fun isExportAllowedKey(key: String): Boolean {
+      val trimmed = key.trim()
+      if (trimmed.isEmpty()) return false
+      if (trimmed in EXPORT_EXCLUDED_KEYS) return false
+      return !trimmed.lowercase(Locale.ROOT).endsWith("_api_key")
+    }
+
+    internal fun isImportAllowedKey(key: String): Boolean {
+      val trimmed = key.trim()
+      if (trimmed.isEmpty()) return false
+      if (trimmed in IMPORT_BLOCKED_KEYS) return false
+      return !trimmed.lowercase(Locale.ROOT).endsWith("_api_key")
+    }
   }
 
   suspend fun exportSettings(outputUri: Uri): Result<ExportStats> =
@@ -102,7 +145,7 @@ class SettingsManager(
     serializer.startTag(null, TAG_PREFERENCES)
     val allPreferences = preferenceStore.getAll()
     for ((key, value) in allPreferences) {
-      if (key != BrowserPreferences.ONBOARDING_COMPLETED_KEY && value != null) {
+      if (isExportAllowedKey(key) && value != null) {
         writePreference(serializer, key, value)
         exportedCount++
         exportedKeys.add("pref:$key")
@@ -174,10 +217,15 @@ class SettingsManager(
 
 
   private suspend fun readSettingsFromXml(inputStream: InputStream): ImportStats {
+    val xmlBytes = readBoundedBytes(inputStream, MAX_IMPORT_BYTES)
     val parser: XmlPullParser = Xml.newPullParser()
     parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-    parser.setInput(inputStream, "UTF-8")
+    runCatching { parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
+    parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
 
+    val sharedPrefs =
+      context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE)
+    val editor = sharedPrefs.edit()
     val stats = ImportStats()
     var eventType = parser.eventType
 
@@ -190,10 +238,15 @@ class SettingsManager(
               stats.version = version ?: "unknown"
             }
             TAG_PREFERENCE -> {
-              if (parser.getAttributeValue(null, ATTR_KEY) != BrowserPreferences.ONBOARDING_COMPLETED_KEY) {
+              val key = parser.getAttributeValue(null, ATTR_KEY)
+              if (key != null && isImportAllowedKey(key)) {
+                if (stats.imported >= MAX_IMPORT_ENTRIES) {
+                  throw IOException("Settings file exceeds maximum entry limit")
+                }
                 try {
-                  readPreference(parser)
-                  stats.imported++
+                  if (readPreference(parser, editor)) {
+                    stats.imported++
+                  }
                 } catch (e: Exception) {
                   stats.failed++
                   stats.errors.add("Failed to import preference: ${e.message}")
@@ -206,18 +259,37 @@ class SettingsManager(
       eventType = parser.next()
     }
 
+    editor.apply()
     return stats
   }
 
-  private fun readPreference(parser: XmlPullParser) {
-    val key = parser.getAttributeValue(null, ATTR_KEY) ?: return
-    val type = parser.getAttributeValue(null, ATTR_TYPE) ?: return
-    val valueStr = parser.getAttributeValue(null, ATTR_VALUE) ?: return
+  private fun readBoundedBytes(
+    inputStream: InputStream,
+    maxBytes: Int,
+  ): ByteArray {
+    val buffer = ByteArray(8 * 1024)
+    val output = ByteArrayOutputStream()
+    var total = 0
+    while (true) {
+      val read = inputStream.read(buffer)
+      if (read == -1) break
+      total += read
+      if (total > maxBytes) {
+        throw IOException("Settings file exceeds maximum size of ${maxBytes / (1024 * 1024)} MB")
+      }
+      output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
+  }
 
-    // Get the SharedPreferences editor from the Android context
-    val sharedPrefs =
-      context.getSharedPreferences("${context.packageName}_preferences", android.content.Context.MODE_PRIVATE)
-    val editor = sharedPrefs.edit()
+  private fun readPreference(
+    parser: XmlPullParser,
+    editor: SharedPreferences.Editor,
+  ): Boolean {
+    val key = parser.getAttributeValue(null, ATTR_KEY) ?: return false
+    if (!isImportAllowedKey(key)) return false
+    val type = parser.getAttributeValue(null, ATTR_TYPE) ?: return false
+    val valueStr = parser.getAttributeValue(null, ATTR_VALUE) ?: return false
 
     when (type) {
       TYPE_STRING -> editor.putString(key, valueStr)
@@ -234,9 +306,9 @@ class SettingsManager(
           }
         editor.putStringSet(key, stringSet)
       }
+      else -> return false
     }
-
-    editor.apply()
+    return true
   }
 
 

@@ -1,13 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Allow cleartext (HTTP) traffic for all domains -->
-    <!-- This is necessary for WebDAV, FTP, SMB, and other network protocols that may use HTTP -->
+    <!-- Allow cleartext (HTTP) traffic for LAN/HTTP media streaming compatibility -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
-            <!-- Trust system certificates -->
             <certificates src="system" />
-            <!-- Trust user-added certificates (for corporate/self-signed certs) -->
             <certificates src="user" />
         </trust-anchors>
     </base-config>
+
+    <!-- Pin HTTPS + system CAs strictly for app updates and authenticated subtitle APIs -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">api.github.com</domain>
+        <domain includeSubdomains="false">github.com</domain>
+        <domain includeSubdomains="false">bagaasadit.github.io</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="false">api.subdl.com</domain>
+        <domain includeSubdomains="false">jimaku.cc</domain>
+        <domain includeSubdomains="false">api.subsource.net</domain>
+        <domain includeSubdomains="true">subs.ro</domain>
+        <domain includeSubdomains="false">subx-api.duckdns.org</domain>
+        <domain includeSubdomains="false">api.betaseries.com</domain>
+        <domain includeSubdomains="false">sub.wyzie.ru</domain>
+        <domain includeSubdomains="false">sub.wyzie.io</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>

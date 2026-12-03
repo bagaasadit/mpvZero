@@ -29,15 +29,13 @@
 ## Showcase
 
 <div align="center">
-  <img src="docs/showcase/player-glass.jpg" width="90%" alt="mpvZero player surface">
+  <img src="docs/showcase/player-glass.jpg" width="85%" alt="mpvZero player surface">
 </div>
 
 <br>
 
 <div align="center">
-  <img src="docs/showcase/video-library.jpg" width="31%" alt="mpvZero video library">
-  <img src="docs/showcase/about-mpv-infinity.jpg" width="31%" alt="mpvZero About page">
-  <img src="docs/showcase/decoder-native.jpg" width="31%" alt="Playback engine selector">
+  <img src="docs/showcase/decoder-native.jpg" width="42%" alt="mpvZero playback engine selector">
 </div>
 
 ---
@@ -67,9 +65,8 @@ mpvZero is built upon the open-source lineage of:
 And relies on foundational open-source components:
 - [mpv](https://mpv.io) & [libmpv](https://github.com/mpv-player/mpv)
 - [AndroidX Media3](https://developer.android.com/jetpack/androidx/releases/media3)
-- [FFmpeg](https://ffmpeg.org)
-- [libass](https://github.com/libass/libass)
-- [QuickJS](https://bellard.org/quickjs/)
+- [ FFmpeg ](https://ffmpeg.org)
+- [ libass ](https://github.com/libass/libass)
 
 ---
 

@@ -66,6 +66,7 @@ import androidx.core.content.FileProvider
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.utils.clipboard.SafeClipboard
+import app.infinity.mpvz.utils.startActivitySafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -248,7 +249,10 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
                 enabled = filteredEntries.isNotEmpty(),
                 onClick = {
                   menuExpanded = false
-                  shareDebugLogs(context, visibleText(includeDeviceInfo = true))
+                  val text = visibleText(includeDeviceInfo = true)
+                  scope.launch {
+                    shareDebugLogs(context, text)
+                  }
                 },
               )
               DropdownMenuItem(
@@ -257,7 +261,10 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
                 enabled = filteredEntries.isNotEmpty(),
                 onClick = {
                   menuExpanded = false
-                  exportDebugLogs(context, visibleText(includeDeviceInfo = true))
+                  val text = visibleText(includeDeviceInfo = true)
+                  scope.launch {
+                    exportDebugLogs(context, text)
+                  }
                 },
               )
               DropdownMenuItem(
@@ -623,7 +630,7 @@ private fun buildDebugLogText(
   }.trimEnd()
 }
 
-private fun shareDebugLogs(
+private suspend fun shareDebugLogs(
   context: Context,
   text: String,
 ) {
@@ -634,44 +641,59 @@ private fun shareDebugLogs(
     return
   }
 
-  context.startActivity(
-    Intent.createChooser(
-      Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, text)
-      },
-      "Share debug logs",
-    ),
-  )
+  withContext(Dispatchers.Main) {
+    context.startActivitySafely(
+      Intent.createChooser(
+        Intent(Intent.ACTION_SEND).apply {
+          type = "text/plain"
+          putExtra(Intent.EXTRA_TEXT, text)
+        },
+        "Share debug logs",
+      ),
+      fallbackToast = "No app available to share debug logs",
+    )
+  }
 }
 
-private fun exportDebugLogs(
+private suspend fun exportDebugLogs(
   context: Context,
   text: String,
   chooserTitle: String = "Export debug logs",
 ) {
   if (text.isBlank()) return
 
-  val exportDirectory = File(context.cacheDir, "shared_logs").apply { mkdirs() }
-  val file = File(exportDirectory, "mpvzero-debug-${System.currentTimeMillis()}.txt")
-  file.writeText(text)
+  val exportResult =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val exportDirectory = File(context.cacheDir, "shared_logs").apply { mkdirs() }
+        val file = File(exportDirectory, "mpvzero-debug-${System.currentTimeMillis()}.txt")
+        file.writeText(text)
 
-  exportDirectory
-    .listFiles { candidate -> candidate.isFile && (candidate.name.startsWith("mpvzero-debug-") || candidate.name.startsWith("Mpv∞-debug-")) }
-    ?.sortedByDescending(File::lastModified)
-    ?.drop(5)
-    ?.forEach { candidate -> candidate.delete() }
+        exportDirectory
+          .listFiles { candidate -> candidate.isFile && (candidate.name.startsWith("mpvzero-debug-") || candidate.name.startsWith("Mpv∞-debug-")) }
+          ?.sortedByDescending(File::lastModified)
+          ?.drop(5)
+          ?.forEach { candidate -> candidate.delete() }
 
-  val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-  context.startActivity(
-    Intent.createChooser(
-      Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        clipData = android.content.ClipData.newRawUri(file.name, uri)
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      },
-      chooserTitle,
-    ),
-  )
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+        Intent.createChooser(
+          Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            clipData = android.content.ClipData.newRawUri(file.name, uri)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          },
+          chooserTitle,
+        )
+      }
+    }
+
+  withContext(Dispatchers.Main) {
+    exportResult
+      .onSuccess { chooserIntent ->
+        context.startActivitySafely(chooserIntent, fallbackToast = "No app available to export debug logs")
+      }.onFailure { error ->
+        android.util.Log.e(DEBUG_LOG_TAG, "Failed to export debug logs", error)
+      }
+  }
 }

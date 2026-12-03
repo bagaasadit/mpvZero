@@ -2,7 +2,16 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
-## Unreleased
+## 1.0.0
+
+### Initial public release of mpvZero
+
+- Ultralight Android direct-stream & local player built around dual **MPV** (`gpu-next` / Vulkan) and **Native Media3** playback engines.
+- High-headroom 32-bit multichannel-to-stereo IEM audio pipeline with ITU-R BS.775 downmixing, BS2B crossfeed, true lookahead peak limiting, and TPDF dithering.
+- Hardware-adaptive off-heap read-ahead streaming buffer with automatic thermal monitoring.
+- Integrated multi-source online & local subtitle support (`libass`, SSA/ASS, SRT/VTT/PGS) and signed reproducible GitHub Releases.
+
+## Upstream History (Pre-Fork)
 
 ### Bug fixes
 

@@ -29,6 +29,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -137,7 +138,7 @@ class MpvInfinitySubtitleHubRepository(
             .header("Accept", "text/plain, text/*, application/zip, application/octet-stream, */*")
             .apply {
               resolved.referer?.let { header("Referer", it) }
-              apiSources.authenticateDownload(subtitle, this)
+              apiSources.authenticateDownload(subtitle, resolved.url, this)
             }.build()
         apiSources.clientForDownload(subtitle).newCall(request).execute().use { response ->
           if (!response.isSuccessful) return@withContext Result.failure(Exception("Download failed: ${response.code}"))
@@ -524,13 +525,21 @@ class MpvInfinitySubtitleHubRepository(
 
   private fun resolveDownloadIfNeeded(subtitle: OnlineSubtitle): ResolvedDownload {
     val url = subtitle.url
+    if (apiSources.isAuthenticatedSubtitle(subtitle)) {
+      return ResolvedDownload(url)
+    }
+    val parsedUrl = url.toHttpUrlOrNull()
+    val host = parsedUrl?.host?.lowercase().orEmpty()
+    val path = parsedUrl?.encodedPath.orEmpty()
     return when {
       subtitle.metadata["requiresResolution"] == "moviesubtitles_org" ->
         ResolvedDownload(
           resolveMovieSubtitlesOrgDownloadUrl(url),
         )
-      url.contains("my-subs.co/downloads/") -> ResolvedDownload(resolveMySubsDownloadUrl(url), referer = url)
-      url.contains("tvsubtitles.net/download-") -> ResolvedDownload(resolveTvSubtitlesDownloadUrl(url))
+      (host == "my-subs.co" || host.endsWith(".my-subs.co")) && path.startsWith("/downloads/") ->
+        ResolvedDownload(resolveMySubsDownloadUrl(url), referer = url)
+      (host == "tvsubtitles.net" || host.endsWith(".tvsubtitles.net")) && path.startsWith("/download-") ->
+        ResolvedDownload(resolveTvSubtitlesDownloadUrl(url))
       else -> ResolvedDownload(url)
     }
   }

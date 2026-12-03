@@ -24,12 +24,14 @@ import app.infinity.mpvz.domain.update.AppUpdateChannel
 import app.infinity.mpvz.domain.update.Release
 import app.infinity.mpvz.domain.update.UpdateManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class UpdateViewModel(
   application: Application,
@@ -66,7 +68,9 @@ class UpdateViewModel(
 
     prefs.edit().putString(UPDATE_CHANNEL_KEY, channel.name).apply()
     _updateChannel.value = channel
-    updateManager.clearCache()
+    viewModelScope.launch(Dispatchers.IO) {
+      updateManager.clearCache()
+    }
     _updateState.value = UpdateState.Idle
     checkForUpdate(manual = true)
   }
@@ -146,7 +150,7 @@ class UpdateViewModel(
       try {
         val release = updateManager.checkForUpdate(channel = _updateChannel.value, forceShow = manual)
         if (release != null) {
-          val existingFile = updateManager.getApkFile(release)
+          val existingFile = withContext(Dispatchers.IO) { updateManager.getApkFile(release) }
           if (existingFile != null) {
             _updateState.value = UpdateState.ReadyToInstall(release)
           } else {
@@ -220,24 +224,30 @@ class UpdateViewModel(
       return
     }
 
-    val file = updateManager.getApkFile(release) ?: return
-    val uri =
-      FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.provider",
-        file,
-      )
-    val intent =
-      Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    viewModelScope.launch {
+      val file = withContext(Dispatchers.IO) { updateManager.getApkFile(release) }
+      if (file == null) {
+        _updateState.value = UpdateState.Available(release)
+        return@launch
       }
-    runCatching { context.startActivity(intent) }
-      .onFailure { error ->
-        Log.e("UpdateViewModel", "Failed to launch APK installer", error)
-        _updateState.value = UpdateState.Error
-      }
+      val uri =
+        FileProvider.getUriForFile(
+          context,
+          "${context.packageName}.provider",
+          file,
+        )
+      val intent =
+        Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(uri, "application/vnd.android.package-archive")
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      runCatching { context.startActivity(intent) }
+        .onFailure { error ->
+          Log.e("UpdateViewModel", "Failed to launch APK installer", error)
+          _updateState.value = UpdateState.Error
+        }
+    }
   }
 
   fun dismiss() {
@@ -245,7 +255,9 @@ class UpdateViewModel(
     downloadJob = null
     _isDownloading.value = false
     // Clean up downloaded APK when user dismisses the dialog
-    updateManager.clearCache()
+    viewModelScope.launch(Dispatchers.IO) {
+      updateManager.clearCache()
+    }
     _updateState.value = UpdateState.Idle
   }
 

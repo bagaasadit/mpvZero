@@ -52,6 +52,7 @@ import app.infinity.mpvz.preferences.AudioPreferences
 import app.infinity.mpvz.preferences.IntroSegmentProvider
 import app.infinity.mpvz.preferences.PlayerPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
+import app.infinity.mpvz.utils.launchSafely
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.presentation.Screen
 import app.infinity.mpvz.ui.icons.Icon
@@ -770,7 +771,7 @@ object PlayerPreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
-                onClick = { screenshotFolderPicker.launch(null) },
+                onClick = { screenshotFolderPicker.launchSafely(null, context) },
               )
 
               if (screenshotFolderUri.isNotBlank()) {

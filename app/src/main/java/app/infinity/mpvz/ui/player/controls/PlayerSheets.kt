@@ -20,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import app.infinity.mpvz.utils.launchSafely
 import app.infinity.mpvz.preferences.AdvancedPreferences
 import app.infinity.mpvz.preferences.MpvConfigControlledFeatures
 import app.infinity.mpvz.preferences.MpvConfigOverride
@@ -94,6 +96,7 @@ fun PlayerSheets(
   onDisableNativeSubtitles: () -> Unit = {},
   onDismissRequest: () -> Unit,
 ) {
+  val context = LocalContext.current
   val advancedPreferences = koinInject<AdvancedPreferences>()
   val storedConfigOverrides by advancedPreferences.mpvConfOverrides.collectAsState()
   val configOwnedOptions =
@@ -153,7 +156,7 @@ fun PlayerSheets(
           },
           onSystemPickerRequest = {
             showFilePicker = false
-            subtitlesPicker.launch(
+            subtitlesPicker.launchSafely(
               arrayOf(
                 "text/plain",
                 "text/srt",
@@ -163,6 +166,7 @@ fun PlayerSheets(
                 "text/x-ssa",
                 "*/*",
               ),
+              context,
             )
           },
           matchToName = matchToName,
@@ -302,7 +306,7 @@ fun PlayerSheets(
           },
           onSystemPickerRequest = {
             showAudioFilePicker = false
-            audioPicker.launch(
+            audioPicker.launchSafely(
               arrayOf(
                 "audio/*",
                 "application/ogg",
@@ -311,6 +315,7 @@ fun PlayerSheets(
                 "video/*",
                 "*/*",
               ),
+              context,
             )
           },
           matchToName = matchToName,

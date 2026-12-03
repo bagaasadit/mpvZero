@@ -73,6 +73,7 @@ import app.infinity.mpvz.ui.theme.DarkMode
 import app.infinity.mpvz.ui.theme.MpvZeroTheme
 import app.infinity.mpvz.ui.theme.spacing
 import app.infinity.mpvz.utils.clipboard.SafeClipboard
+import app.infinity.mpvz.utils.startActivitySafely
 import `is`.xyz.mpv.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -181,37 +182,38 @@ class CrashActivity : AppCompatActivity() {
       // Crash reports still use the original export/share flow below.
       if (exceptionString == null) {
         val viewerIntent =
-          Intent(context, CrashActivity::class.java)
-            .putExtra(EXTRA_DEBUG_LOGS_MODE, true)
-            .apply {
-              if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+          Intent(context, CrashActivity::class.java).putExtra(EXTRA_DEBUG_LOGS_MODE, true)
         withContext(Dispatchers.Main) {
-          context.startActivity(viewerIntent)
+          context.startActivitySafely(viewerIntent, fallbackToast = "Unable to open log viewer")
         }
         return
       }
 
-      val shareIntent =
+      val shareResult =
         withContext(NonCancellable) {
-          val file = File(context.cacheDir, "mpvzero_logs.txt")
-          if (file.exists()) file.delete()
-          file.createNewFile()
-          file.appendText(concatLogs(deviceInfo, exceptionString, logcat))
-          val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-          val intent =
-            Intent(Intent.ACTION_SEND).apply {
-              putExtra(Intent.EXTRA_STREAM, uri)
-              clipData = ClipData.newRawUri(null, uri)
-              type = "text/plain"
-              flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-            }
-          Intent.createChooser(intent, context.getString(R.string.crash_screen_share)).apply {
-            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          runCatching {
+            val file = File(context.cacheDir, "mpvzero_logs.txt")
+            if (file.exists()) file.delete()
+            file.createNewFile()
+            file.appendText(concatLogs(deviceInfo, exceptionString, logcat))
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+            val intent =
+              Intent(Intent.ACTION_SEND).apply {
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(null, uri)
+                type = "text/plain"
+                flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+              }
+            Intent.createChooser(intent, context.getString(R.string.crash_screen_share))
           }
         }
       withContext(Dispatchers.Main) {
-        context.startActivity(shareIntent)
+        shareResult
+          .onSuccess { chooserIntent ->
+            context.startActivitySafely(chooserIntent, fallbackToast = "No app available to share crash logs")
+          }.onFailure { error ->
+            android.util.Log.e("CrashActivity", "Failed to prepare crash logs for sharing", error)
+          }
       }
     }
 

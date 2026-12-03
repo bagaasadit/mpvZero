@@ -11,7 +11,7 @@
 -renamesourcefileattribute SourceFile
 
 # Attributes required by Kotlinx Serialization, Koin, Compose, and Room
--keepattributes Signature
+-keepattributes Signature,InnerClasses,EnclosingMethod
 -keepattributes *Annotation*
 
 # Suppress harmless third-party warnings
@@ -42,6 +42,32 @@
 }
 
 # =====================================================================
-# 4. ROOM DATABASE ENTITIES
+# 3. NAVIGATION 3 & KOTLINX SERIALIZATION
+# =====================================================================
+-keep class * implements androidx.navigation3.runtime.NavKey { *; }
+-keep class app.infinity.mpvz.presentation.Screen { *; }
+-keep class * implements app.infinity.mpvz.presentation.Screen { *; }
+
+-keep,includedescriptorclasses class **$$serializer { *; }
+-keepclasseswithmembers class * {
+    public static kotlinx.serialization.KSerializer serializer(...);
+}
+-keep @kotlinx.serialization.Serializable class * {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keepclassmembers class * {
+    *** Companion;
+}
+-keepclasseswithmembers class **$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# libass JNI wrapper & Media3 integration (no bundled consumer rules)
+-keep class io.github.peerless2012.** { *; }
+
+# =====================================================================
+# 4. ROOM DATABASE ENTITIES & GENERATED IMPLEMENTATIONS
 # =====================================================================
 -keep @androidx.room.Entity class * { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class app.infinity.mpvz.database.**_Impl { *; }

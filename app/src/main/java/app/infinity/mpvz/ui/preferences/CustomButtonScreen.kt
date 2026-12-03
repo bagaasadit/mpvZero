@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import app.infinity.mpvz.utils.launchSafely
 import androidx.compose.ui.window.DialogProperties
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.PlayerPreferences
@@ -399,7 +400,7 @@ object CustomButtonScreen : Screen {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
                 OutlinedButton(
-                  onClick = { importLauncher.launch(arrayOf("text/xml", "application/xml")) },
+                  onClick = { importLauncher.launchSafely(arrayOf("text/xml", "application/xml"), context) },
                   modifier = Modifier.weight(1f),
                   shape = RoundedCornerShape(12.dp),
                 ) {
@@ -417,8 +418,9 @@ object CustomButtonScreen : Screen {
 
                 Button(
                   onClick = {
-                    exportLauncher.launch(
+                    exportLauncher.launchSafely(
                       "custom_buttons_${System.currentTimeMillis()}.xml",
+                      context,
                     )
                   },
                   modifier = Modifier.weight(1f),

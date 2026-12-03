@@ -233,7 +233,7 @@
     }
 
     .ticket::after {
-      content: "Rx";
+      content: "0";
       position: absolute; z-index: -1;
       right: -18px; bottom: -55px;
       color: rgba(130, 96, 255, .24);
@@ -621,7 +621,7 @@
     <footer>
       <div class="footer-row">
         <span><strong>mpvZero</strong> · Feature-rich Android media player powered by libmpv.</span>
-        <span>GPL-3.0 · No ads · No trackers</span>
+        <span>AGPL-3.0 · No ads · No trackers</span>
       </div>
     </footer>
   </div>
@@ -835,17 +835,27 @@
         document.getElementById("rel-notes").innerHTML = renderReleaseNotes(rel.body);
         const checksums = parseChecksums(rel.body);
 
-        const order = ["arm64-v8a", "universal", "fongmi", "no-vulkan", "armeabi-v7a", "x86_64", "x86"];
+        const order = ["fongmi", "no-vulkan", "novulkan", "arm64-v8a", "universal", "armeabi-v7a", "x86_64", "x86"];
         const rank = name => {
-          const idx = order.findIndex(k => name.toLowerCase().includes(k));
-          return idx === -1 ? order.length : idx;
+          const lower = name.toLowerCase();
+          if (lower.includes("fongmi")) return lower.includes("arm64-v8a") ? 3 : 2;
+          if (lower.includes("no-vulkan") || lower.includes("novulkan")) return lower.includes("arm64-v8a") ? 5 : 4;
+          if (lower.includes("arm64-v8a")) return 0;
+          if (lower.includes("universal")) return 1;
+          const idx = order.findIndex(k => lower.includes(k));
+          return idx === -1 ? order.length : idx + 2;
         };
-        const assets = [...rel.assets].sort((a, b) => rank(a.name) - rank(b.name));
+        const apkAssets = rel.assets.filter(a => a.name.toLowerCase().endsWith(".apk"));
+        const assets = [...apkAssets].sort((a, b) => rank(a.name) - rank(b.name));
         const grid = document.getElementById("rel-download-grid");
         grid.replaceChildren(...assets.map((a, i) => createDownloadCard(a, i, checksums)));
         grid.setAttribute("aria-busy", "false");
 
-        const recommended = assets.find(a => a.name.toLowerCase().includes("arm64-v8a")) || assets[0];
+        const recommended =
+          assets.find(a => {
+            const lower = a.name.toLowerCase();
+            return lower.includes("arm64-v8a") && !lower.includes("fongmi") && !lower.includes("no-vulkan") && !lower.includes("novulkan");
+          }) || assets[0];
         latestReleaseAsset = recommended ? recommended.browser_download_url : rel.html_url;
         document.getElementById("rel-cta").href = latestReleaseAsset;
 

@@ -63,6 +63,7 @@ import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.player.PlayerActivity
 import app.infinity.mpvz.ui.preferences.PreferencesScreen
 import app.infinity.mpvz.ui.utils.LocalBackStack
+import app.infinity.mpvz.utils.launchSafely
 import kotlinx.serialization.Serializable
 
 /**
@@ -207,7 +208,7 @@ object PurePlayerHomeScreen : Screen {
 
           OutlinedButton(
             onClick = {
-              openDocumentLauncher.launch(arrayOf("video/*", "audio/*"))
+              openDocumentLauncher.launchSafely(arrayOf("video/*", "audio/*"), context)
             },
             shape = CircleShape,
             modifier = Modifier

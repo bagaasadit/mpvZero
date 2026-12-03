@@ -562,6 +562,7 @@ class PlayerViewModel : ViewModel(),
   // These MPV-backed state flows must be initialized before any init block collects them.
   private val nativeSubtitleTracks = MutableStateFlow<List<TrackNode>>(emptyList())
   private val nativeExternalSubtitleTracks = MutableStateFlow<List<TrackNode>>(emptyList())
+  private val nextNativeExternalSubtitleId = java.util.concurrent.atomic.AtomicInteger(-10_000)
   val currentNativeExternalSubtitleTracks: List<TrackNode> get() = nativeExternalSubtitleTracks.value
   private val nativeAudioTracks = MutableStateFlow<List<TrackNode>>(emptyList())
   private val nativeEngineActive = MutableStateFlow(false)
@@ -642,7 +643,7 @@ class PlayerViewModel : ViewModel(),
       )
       return
     }
-    val id = -10_000 - nativeExternalSubtitleTracks.value.size
+    val id = nextNativeExternalSubtitleId.getAndDecrement()
     nativeExternalSubtitleTracks.value = nativeExternalSubtitleTracks.value + TrackNode(
       id = id,
       type = "sub",
