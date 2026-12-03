@@ -362,6 +362,7 @@ object AboutScreen : Screen {
                     text = "Unable to check for updates. Tap to retry.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.error,
+                    modifier = Modifier.clickable { updateViewModel.checkForUpdate(manual = true) },
                   )
                 }
                 else -> Unit

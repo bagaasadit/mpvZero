@@ -70,4 +70,59 @@ class PlaybackHttpHeadersTest {
       parsed,
     )
   }
+
+  @Test
+  fun filterForTargetOriginKeepsSameOriginCredentialsAndStripsCrossOriginSecrets() {
+    val sourceHeaders =
+      mapOf(
+        "Authorization" to "Bearer playlist-secret",
+        "Proxy-Authorization" to "Basic proxy",
+        "Cookie" to "sid=abc",
+        "X-Api-Key" to "secret-key",
+        "Api-Key" to "legacy-secret",
+        "User-Agent" to "mpvZero/1.0",
+        "Referer" to "https://origin.example.com/list.m3u",
+      )
+
+    val sameOrigin =
+      PlaybackHttpHeaders.filterForTargetOrigin(
+        sourceUrl = "https://origin.example.com/playlists/main.m3u",
+        targetUrl = "https://origin.example.com:443/media/ep1.mkv",
+        headers = sourceHeaders,
+      )
+    assertEquals(sourceHeaders, sameOrigin)
+
+    val crossHost =
+      PlaybackHttpHeaders.filterForTargetOrigin(
+        sourceUrl = "https://origin.example.com/playlists/main.m3u",
+        targetUrl = "https://cdn.thirdparty.example.net/media/ep1.mkv",
+        headers = sourceHeaders,
+      )
+    assertEquals(
+      mapOf(
+        "User-Agent" to "mpvZero/1.0",
+        "Referer" to "https://origin.example.com/list.m3u",
+      ),
+      crossHost,
+    )
+
+    val crossScheme =
+      PlaybackHttpHeaders.filterForTargetOrigin(
+        sourceUrl = "https://origin.example.com/playlists/main.m3u",
+        targetUrl = "http://origin.example.com/media/ep1.mkv",
+        headers = sourceHeaders,
+      )
+    assertFalse(crossScheme.containsKey("Authorization"))
+    assertFalse(crossScheme.containsKey("Cookie"))
+
+    val crossPort =
+      PlaybackHttpHeaders.filterForTargetOrigin(
+        sourceUrl = "https://origin.example.com/playlists/main.m3u",
+        targetUrl = "https://origin.example.com:8443/media/ep1.mkv",
+        headers = sourceHeaders,
+      )
+    assertFalse(crossPort.containsKey("Authorization"))
+    assertFalse(crossPort.containsKey("X-Api-Key"))
+    assertEquals("mpvZero/1.0", crossPort["User-Agent"])
+  }
 }

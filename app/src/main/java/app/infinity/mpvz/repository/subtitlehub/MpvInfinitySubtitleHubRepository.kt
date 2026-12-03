@@ -11,6 +11,7 @@ package app.infinity.mpvz.repository.subtitlehub
 
 import android.net.Uri
 import android.util.Log
+import app.infinity.mpvz.network.readTextBounded
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.repository.subtitle.OnlineSubtitle
 import app.infinity.mpvz.repository.subtitle.OnlineSubtitleFileStore
@@ -519,7 +520,7 @@ class MpvInfinitySubtitleHubRepository(
       if (!response.isSuccessful && !allowNonOk) {
         throw IllegalStateException("HTTP ${response.code} for $url")
       }
-      return response.body.string()
+      return response.body.readTextBounded(MAX_TEXT_RESPONSE_BYTES)
     }
   }
 
@@ -878,6 +879,7 @@ class MpvInfinitySubtitleHubRepository(
     const val SUBTITLECAT_SEARCH_RESULT_LIMIT = 5
     const val GENERIC_SEARCH_RESULT_LIMIT = 4
     const val GENERIC_SUBTITLE_RESULT_LIMIT = 12
+    const val MAX_TEXT_RESPONSE_BYTES = 8L * 1024L * 1024L
 
     val LANGUAGE_ALIASES =
       mapOf(

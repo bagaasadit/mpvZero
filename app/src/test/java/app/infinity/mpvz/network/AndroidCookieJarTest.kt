@@ -16,6 +16,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class AndroidCookieJarTest {
 
@@ -119,5 +120,36 @@ class AndroidCookieJarTest {
     assertNotNull(hostLine)
     assertTrue("Host-only cookie must not gain leading dot", hostLine!!.startsWith("media.example.com\tFALSE\t/watch\tFALSE\t"))
     assertEquals(7, hostLine.split('\t').size)
+  }
+
+  @Test
+  fun parseWebViewCookiesSetsSecureFlagForHttpsAndClearRemovesCookieFile() {
+    val jar = AndroidCookieJar(manager = null)
+
+    val httpsCookies =
+      jar.parseWebViewCookies(
+        url = "https://stream.example.com/master.m3u8".toHttpUrl(),
+        rawCookieHeader = "sid=abc123; pref=dark",
+      )
+    assertEquals(2, httpsCookies.size)
+    assertTrue(httpsCookies.all { it.secure })
+    val netscapeLine = with(jar) { httpsCookies.first().toNetscapeLineOrNull() }
+    assertNotNull(netscapeLine)
+    assertTrue(netscapeLine!!.contains("\tTRUE\t"))
+
+    val httpCookies =
+      jar.parseWebViewCookies(
+        url = "http://stream.example.com/master.m3u8".toHttpUrl(),
+        rawCookieHeader = "sid=abc123",
+      )
+    assertEquals(1, httpCookies.size)
+    assertFalse(httpCookies.first().secure)
+
+    val tempCookieFile = File.createTempFile("mpvzero-cookie-test", ".txt")
+    tempCookieFile.writeText("# Netscape HTTP Cookie File\n")
+    assertTrue(tempCookieFile.exists())
+    assertTrue(AndroidCookieJar.clearPlaybackCookieFile(tempCookieFile))
+    assertFalse(tempCookieFile.exists())
+    assertTrue(AndroidCookieJar.clearPlaybackCookieFile(tempCookieFile))
   }
 }

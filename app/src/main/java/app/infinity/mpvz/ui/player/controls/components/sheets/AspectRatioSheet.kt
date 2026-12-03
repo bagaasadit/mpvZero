@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -171,7 +171,7 @@ fun AspectRatioSheet(
           modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
           horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
         ) {
-          items(customRatios, key = { it.label }) { ratio ->
+          itemsIndexed(customRatios, key = { index, ratio -> "${ratio.label}:$index" }) { _, ratio ->
             InputChip(
               selected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: false,
               onClick = { onSelectRatio(ratio.ratio) },
@@ -339,7 +339,9 @@ private fun calculateRatio(
   return try {
     val width = widthStr.toDouble()
     val height = heightStr.toDouble()
-    if (width > 0 && height > 0) width / height else null
+    if (!width.isFinite() || !height.isFinite() || width <= 0.0 || height <= 0.0) return null
+    val ratio = width / height
+    ratio.takeIf { it.isFinite() && it > 0.0 }
   } catch (_: NumberFormatException) {
     null
   }

@@ -672,32 +672,29 @@ fun AudioPlayerControls(
       value = null
       return@produceState
     }
-    withContext(Dispatchers.Default) {
-      runCatching {
-        val palette = Palette.from(albumArtBitmap).maximumColorCount(16).generate()
-        val dominant = palette.getDominantColor(0)
-        val muted = palette.getMutedColor(0)
-        val darkMuted = palette.getDarkMutedColor(0)
-        val vibrant = palette.getVibrantColor(0)
-        val darkVibrant = palette.getDarkVibrantColor(0)
-        val base = vibrant.takeIf { it != 0 } ?: dominant.takeIf { it != 0 } ?: muted
-        val accent = darkVibrant.takeIf { it != 0 }
-          ?: muted.takeIf { it != 0 }
-          ?: darkMuted.takeIf { it != 0 }
-          ?: base
-        if (base == 0 && accent == 0) return@runCatching null
+    value =
+      withContext(Dispatchers.Default) {
+        runCatching {
+          val palette = Palette.from(albumArtBitmap).maximumColorCount(16).generate()
+          val dominant = palette.getDominantColor(0)
+          val muted = palette.getMutedColor(0)
+          val darkMuted = palette.getDarkMutedColor(0)
+          val vibrant = palette.getVibrantColor(0)
+          val darkVibrant = palette.getDarkVibrantColor(0)
+          val base = vibrant.takeIf { it != 0 } ?: dominant.takeIf { it != 0 } ?: muted
+          val accent = darkVibrant.takeIf { it != 0 }
+            ?: muted.takeIf { it != 0 }
+            ?: darkMuted.takeIf { it != 0 }
+            ?: base
+          if (base == 0 && accent == 0) return@runCatching null
 
-        // Keep the extracted colors visibly present over the surface while retaining enough
-        // transparency for foreground controls and artwork to remain readable.
-        val topColor = Color(if (base != 0) base else accent).copy(alpha = 0.62f)
-        val bottomColor = Color(if (accent != 0) accent else base).copy(alpha = 0.46f)
-        Pair(topColor, bottomColor)
-      }.onSuccess { colors ->
-        value = colors
-      }.onFailure {
-        value = null
+          // Keep the extracted colors visibly present over the surface while retaining enough
+          // transparency for foreground controls and artwork to remain readable.
+          val topColor = Color(if (base != 0) base else accent).copy(alpha = 0.62f)
+          val bottomColor = Color(if (accent != 0) accent else base).copy(alpha = 0.46f)
+          Pair(topColor, bottomColor)
+        }.getOrNull()
       }
-    }
   }
 
   val targetTopColor = ambientColors?.first ?: Color.Transparent
@@ -1705,7 +1702,11 @@ private fun UpNextPlaylistContent(
   var dragEndIndex by remember { mutableIntStateOf(-1) }
 
   val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
-    if (showDragHandle) {
+    if (showDragHandle &&
+      from.index in displayPlaylist.indices &&
+      to.index in displayPlaylist.indices &&
+      from.index != to.index
+    ) {
       if (dragStartIndex == -1) {
         dragStartIndex = from.index
       }

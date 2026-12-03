@@ -24,6 +24,7 @@ import android.util.LruCache
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.preferences.ThumbnailMode
 import app.infinity.mpvz.ui.player.resolveLocalPath
+import app.infinity.mpvz.utils.LogSanitizer
 import `is`.xyz.mpv.FastThumbnails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -934,7 +935,7 @@ class ThumbnailRepository(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
       }
     }.onFailure { error ->
-      Log.e("ThumbnailRepository", "Network thumbnail decode failed url=$url", error)
+      Log.e("ThumbnailRepository", "Network thumbnail decode failed url=${LogSanitizer.redactUrlForLog(url)}", error)
     }.getOrNull()
 
   private fun extractFrameWithStrategy(

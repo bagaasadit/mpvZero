@@ -384,7 +384,11 @@ fun PlaylistSheet(
 
           val reorderableLazyListState =
             rememberReorderableLazyListState(lazyListState) { from, to ->
-              if (showDragHandle) {
+              if (showDragHandle &&
+                from.index in displayPlaylist.indices &&
+                to.index in displayPlaylist.indices &&
+                from.index != to.index
+              ) {
                 if (dragStartIndex == -1) {
                   dragStartIndex = from.index
                 }

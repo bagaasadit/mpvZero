@@ -442,6 +442,7 @@ internal class OffHeapStreamSession(
 
   internal fun trimOneSurplusSlab(): Boolean {
     var connToAbort: HttpStreamConnection? = null
+    var pendingToClose: HttpStreamConnection? = null
     val removedSlab: OffHeapSlab? =
       lock.withLock {
         if (closed || slabMap.size <= 1) return@withLock null
@@ -464,6 +465,7 @@ internal class OffHeapStreamSession(
           reconnectRequestedGen = generation
           connToAbort = activeConnection ?: pendingConnection
           if (pendingConnection === connToAbort) {
+            pendingToClose = connToAbort
             pendingConnection = null
           }
           if (activeConnection === connToAbort) {
@@ -477,6 +479,7 @@ internal class OffHeapStreamSession(
         removed
       }
     connToAbort?.abort()
+    pendingToClose?.close()
     removedSlab?.close()
     return removedSlab != null
   }
@@ -581,7 +584,7 @@ internal class OffHeapStreamSession(
     } catch (t: Throwable) {
       val currentGen = lock.withLock { generation }
       val err = if (t is IOException) t else IOException("Off-heap pump worker terminated", t)
-      failGeneration(currentGen, err)
+      failGeneration(currentGen, workerToken, err)
     } finally {
       lock.withLock {
         if (workerToken == latestWorkerToken) {
@@ -668,14 +671,14 @@ internal class OffHeapStreamSession(
                   httpErr.responseCode != 408 &&
                   httpErr.responseCode != 429)
             if (isPermanent || retryCount >= config.maxReconnectAttempts) {
-              failGeneration(myGen, httpErr)
+              failGeneration(myGen, workerToken, httpErr)
               return
             }
             retryCount++
             continue
           } catch (ioe: IOException) {
             if (retryCount >= config.maxReconnectAttempts) {
-              failGeneration(myGen, ioe)
+              failGeneration(myGen, workerToken, ioe)
               return
             }
             retryCount++
@@ -693,6 +696,7 @@ internal class OffHeapStreamSession(
             reopened.close()
             failGeneration(
               myGen,
+              workerToken,
               IOException("Server range mismatch on reconnect: expected $reconnectOffset, got ${reopened.rangeStart}"),
             )
             return
@@ -775,23 +779,37 @@ internal class OffHeapStreamSession(
           continue
         }
 
-        val currentWritePos = lock.withLock { writePos }
-        if (hitEof && (knownTotal < 0L || currentWritePos >= knownTotal)) {
+        val (eofDecision, currentWritePos) =
           lock.withLock {
-            if (!closed && generation == myGen) {
+            if (closed || generation != myGen || workerToken != latestWorkerToken) {
+              0 to writePos
+            } else if (reconnectRequestedGen == myGen || pumpTrimSeq != connTrimSeq) {
+              if (workerToken == latestWorkerToken && generation == myGen) {
+                activelyDownloading = false
+              }
+              1 to writePos
+            } else if (hitEof && (knownTotal < 0L || writePos >= knownTotal)) {
               eos = true
               activelyDownloading = false
               dataAvailable.signalAll()
+              2 to writePos
+            } else {
+              3 to writePos
             }
           }
-          return
+        when (eofDecision) {
+          0, 2 -> return
+          1 -> {
+            retryCount = 0
+            continue
+          }
         }
 
         val err = streamError ?: IOException(
           "Premature stream EOF at $currentWritePos / $knownTotal bytes",
         )
         if (!canRange || retryCount >= config.maxReconnectAttempts) {
-          failGeneration(myGen, err)
+          failGeneration(myGen, workerToken, err)
           return
         }
 
@@ -820,9 +838,13 @@ internal class OffHeapStreamSession(
     }
   }
 
-  private fun failGeneration(myGen: Long, error: IOException) {
+  private fun failGeneration(
+    myGen: Long,
+    workerToken: Long,
+    error: IOException,
+  ) {
     lock.withLock {
-      if (!closed && generation == myGen) {
+      if (!closed && generation == myGen && workerToken == latestWorkerToken) {
         terminalError = error
         activelyDownloading = false
         dataAvailable.signalAll()

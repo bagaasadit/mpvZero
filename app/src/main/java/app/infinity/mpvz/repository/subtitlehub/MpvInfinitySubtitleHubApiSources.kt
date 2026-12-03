@@ -9,6 +9,7 @@
 
 package app.infinity.mpvz.repository.subtitlehub
 
+import app.infinity.mpvz.network.readTextBounded
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.repository.subtitle.OnlineSubtitle
 import app.infinity.mpvz.repository.subtitle.OnlineSubtitleSearchRequest
@@ -615,7 +616,7 @@ internal class MpvInfinitySubtitleHubApiSources(
           else -> IllegalStateException("$sourceName request failed with HTTP ${it.code}")
         }
       }
-      val body = it.body.string()
+      val body = it.body.readTextBounded(MAX_JSON_RESPONSE_BYTES)
       return runCatching { json.parseToJsonElement(body) }.getOrElse { throw invalidJson(sourceName) }
     }
   }
@@ -783,6 +784,7 @@ internal class MpvInfinitySubtitleHubApiSources(
     const val SUBDL_RESULT_LIMIT = 30
     const val SUBSOURCE_RESULT_LIMIT = 100
     const val SUBX_RESULT_LIMIT = 200
+    const val MAX_JSON_RESPONSE_BYTES = 8L * 1024L * 1024L
     val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "sub")
     val ARCHIVE_EXTENSIONS = setOf("zip", "rar")
     val ISO_ALPHA2_PATTERN = Regex("[a-z]{2}")

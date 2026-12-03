@@ -30,6 +30,9 @@ class AndroidCookieJar internal constructor(
 
     fun playbackCookieFile(context: Context): File = File(context.filesDir, PLAYBACK_COOKIE_FILE)
 
+    fun clearPlaybackCookieFile(destination: File): Boolean =
+      runCatching { !destination.exists() || destination.delete() }.getOrDefault(false)
+
     private fun defaultCookieManager(): CookieManager? =
       try {
         CookieManager.getInstance()
@@ -69,17 +72,29 @@ class AndroidCookieJar internal constructor(
         removeExpiredCookiesLocked()
         responseCookies.values.filter { it.matches(url) }
       }
-    val webViewCookies =
-      manager
-        ?.getCookie(url.toString())
-        .orEmpty()
-        .split(";")
-        .mapNotNull { token ->
-          val trimmed = token.trim()
-          if (trimmed.isEmpty()) null else Cookie.parse(url, trimmed)
-        }
+    val webViewCookies = parseWebViewCookies(url, manager?.getCookie(url.toString()))
 
     return mergeRequestCookies(matchingResponseCookies, webViewCookies)
+  }
+
+  internal fun parseWebViewCookies(
+    url: HttpUrl,
+    rawCookieHeader: String?,
+  ): List<Cookie> {
+    if (rawCookieHeader.isNullOrBlank()) return emptyList()
+    return rawCookieHeader
+      .split(";")
+      .mapNotNull { token ->
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) return@mapNotNull null
+        val cookieLine =
+          if (url.isHttps && !trimmed.contains("; secure", ignoreCase = true)) {
+            "$trimmed; Secure"
+          } else {
+            trimmed
+          }
+        Cookie.parse(url, cookieLine)
+      }
   }
 
   internal fun mergeRequestCookies(

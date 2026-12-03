@@ -72,6 +72,7 @@ import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.theme.DarkMode
 import app.infinity.mpvz.ui.theme.MpvZeroTheme
 import app.infinity.mpvz.ui.theme.spacing
+import app.infinity.mpvz.utils.LogSanitizer
 import app.infinity.mpvz.utils.clipboard.SafeClipboard
 import app.infinity.mpvz.utils.startActivitySafely
 import `is`.xyz.mpv.Utils
@@ -92,8 +93,9 @@ class CrashActivity : AppCompatActivity() {
     super.onCreate(savedInstanceState)
     val debugLogsMode = intent.getBooleanExtra(EXTRA_DEBUG_LOGS_MODE, false)
     if (!debugLogsMode) {
-      lifecycle.coroutineScope.launch(Dispatchers.IO) {
-        logcat = runCatching { collectLogcat() }.getOrDefault("")
+      lifecycle.coroutineScope.launch(Dispatchers.Main) {
+        val collected = withContext(Dispatchers.IO) { runCatching { collectLogcat() }.getOrDefault("") }
+        logcat = collected
       }
     }
     setContent {
@@ -222,24 +224,26 @@ class CrashActivity : AppCompatActivity() {
       crashLogs: String? = null,
       logcat: String,
     ): String =
-      StringBuilder()
-        .apply {
-          appendLine(deviceInfo)
-          appendLine()
-          if (!crashLogs.isNullOrBlank()) {
-            appendLine("Exception:")
-            appendLine(crashLogs)
+      LogSanitizer.redactSensitiveText(
+        StringBuilder()
+          .apply {
+            appendLine(deviceInfo)
             appendLine()
-          }
-          appendLine("Logcat:")
-          appendLine(logcat)
-        }.toString()
+            if (!crashLogs.isNullOrBlank()) {
+              appendLine("Exception:")
+              appendLine(crashLogs)
+              appendLine()
+            }
+            appendLine("Logcat:")
+            appendLine(logcat)
+          }.toString(),
+      )
 
     fun collectLogcat(): String {
       val logcat = StringBuilder()
       var process: Process? = null
       try {
-        process = Runtime.getRuntime().exec(arrayOf("logcat", "-d"))
+        process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "2000"))
         BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
           reader.lines().forEach(logcat::appendLine)
         }
@@ -328,7 +332,7 @@ class CrashActivity : AppCompatActivity() {
           }
         }.getOrElse { error -> "Unable to collect gfxinfo: ${error.javaClass.simpleName}: ${error.message}" },
       )
-      return logcat.toString()
+      return LogSanitizer.redactSensitiveText(logcat.toString())
     }
 
     fun collectDeviceInfo(): String =

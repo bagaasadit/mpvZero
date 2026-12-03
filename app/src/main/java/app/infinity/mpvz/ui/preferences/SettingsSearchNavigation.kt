@@ -83,6 +83,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_player, itemIndex = 0),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_orientation, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_save_position_on_quit, itemIndex = 1),
+        SettingsSearchListAnchor(titleRes = R.string.pref_player_remember_video_aspect_per_video_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_close_after_eof, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_remember_brightness, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_auto_pip_title, itemIndex = 1),
@@ -101,6 +102,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_auto_skip_intro_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_auto_skip_outro_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_display_show_status_bar, itemIndex = 5),
+        SettingsSearchListAnchor(titleRes = R.string.pref_player_controls_drawer_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_nav_bar_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_display_reduce_player_animation, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_controls_show_loading_circle, itemIndex = 5),
@@ -129,6 +131,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
     DecoderPreferencesScreen to
       listOf(
         SettingsSearchListAnchor(titleRes = R.string.pref_decoder, itemIndex = 0),
+        SettingsSearchListAnchor(titleRes = R.string.pref_decoder_engine_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_decoder_try_hw_dec_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_decoder_gpu_next_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_decoder_vulkan_experimental_title, itemIndex = 1),
@@ -158,7 +161,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.player_sheets_sub_scale_by_window, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_subtitles_fonts_dir, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_subtitles_font_title, itemIndex = 3),
-        SettingsSearchListAnchor(titleRes = R.string.pref_subtitle_search_title, itemIndex = 5),
+        SettingsSearchListAnchor(titleRes = R.string.pref_subtitle_search_title, itemIndex = 4),
         SettingsSearchListAnchor(titleRes = R.string.pref_subtitle_sources_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_subtitles_search_languages, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_hearing_impaired_title, itemIndex = 5),
@@ -209,10 +212,11 @@ val SearchablePreference.searchTargetKey: String
 /** Scrolls to one concrete preference row and briefly highlights only that row. */
 fun Modifier.settingsSearchTarget(
   key: String,
+  screen: Screen? = null,
 ): Modifier =
   composed {
     val requestedTarget by SettingsSearchNavigation.target.collectAsState()
-    val isTarget = requestedTarget?.key == key
+    val isTarget = requestedTarget?.key == key && (screen == null || requestedTarget?.screen == screen)
     val requester = remember { BringIntoViewRequester() }
 
     LaunchedEffect(isTarget) {
@@ -231,7 +235,8 @@ fun Modifier.settingsSearchTarget(
 
 fun Modifier.settingsSearchTarget(
   @StringRes titleRes: Int,
-): Modifier = settingsSearchTarget("res:$titleRes")
+  screen: Screen? = null,
+): Modifier = settingsSearchTarget("res:$titleRes", screen)
 
 @Composable
 fun Modifier.highlightBackground(highlighted: Boolean): Modifier {

@@ -83,6 +83,9 @@ class DownmixLimiterAudioProcessor : BaseAudioProcessor() {
   private var windowPeakIndex = 0
   private var framesQueuedSinceFlush = 0
 
+  // Pre-allocated scalar outputs to avoid Pair allocations inside the per-frame DSP loop
+  private var limiterOutL = 0.0f
+  private var limiterOutR = 0.0f
   // Pre-allocated array to eliminate GC allocation churn on the realtime audio thread
   private var channelSamples = FloatArray(16)
 
@@ -384,7 +387,7 @@ class DownmixLimiterAudioProcessor : BaseAudioProcessor() {
       if (!rightSum.isFinite()) rightSum = 0f
 
       val targetCeiling = if (isOutputFloat) TARGET_CEILING_FLOAT else TARGET_CEILING_PCM16
-      val (outL, outR) = processLimiterFrame(leftSum, rightSum, targetCeiling)
+      processLimiterFrame(leftSum, rightSum, targetCeiling)
       if (framesQueuedSinceFlush < lookaheadFrames) {
         framesQueuedSinceFlush++
       }
@@ -395,7 +398,7 @@ class DownmixLimiterAudioProcessor : BaseAudioProcessor() {
           channelCount > 2 ||
           currentGain < 0.999f ||
           (enableBinauralCrossfeed && enableStereoCrossfeed)
-      writeOutputFrame(outputBuffer, outputEncoding, outL, outR, needsDither)
+      writeOutputFrame(outputBuffer, outputEncoding, limiterOutL, limiterOutR, needsDither)
     }
 
     outputBuffer.flip()
@@ -427,8 +430,8 @@ class DownmixLimiterAudioProcessor : BaseAudioProcessor() {
         (enableBinauralCrossfeed && enableStereoCrossfeed)
 
     repeat(toDrain) {
-      val (outL, outR) = processLimiterFrame(0f, 0f, targetCeiling)
-      writeOutputFrame(outputBuffer, outputEncoding, outL, outR, needsDither)
+      processLimiterFrame(0f, 0f, targetCeiling)
+      writeOutputFrame(outputBuffer, outputEncoding, limiterOutL, limiterOutR, needsDither)
     }
     framesQueuedSinceFlush = 0
     outputBuffer.flip()
@@ -438,7 +441,7 @@ class DownmixLimiterAudioProcessor : BaseAudioProcessor() {
     left: Float,
     right: Float,
     targetCeiling: Float,
-  ): Pair<Float, Float> {
+  ) {
     val sampleMax = max(abs(left), abs(right))
     delayPeak[delayIndex] = sampleMax
     if (sampleMax >= windowPeak) {
@@ -487,9 +490,8 @@ class DownmixLimiterAudioProcessor : BaseAudioProcessor() {
     delayBufferR[delayIndex] = right
     delayIndex = (delayIndex + 1) % lookaheadFrames
 
-    val outL = (delayedL * currentGain).coerceIn(-targetCeiling, targetCeiling)
-    val outR = (delayedR * currentGain).coerceIn(-targetCeiling, targetCeiling)
-    return outL to outR
+    limiterOutL = (delayedL * currentGain).coerceIn(-targetCeiling, targetCeiling)
+    limiterOutR = (delayedR * currentGain).coerceIn(-targetCeiling, targetCeiling)
   }
 
   private fun writeOutputFrame(
@@ -530,6 +532,8 @@ class DownmixLimiterAudioProcessor : BaseAudioProcessor() {
 
   override fun onFlush() {
     currentGain = 1.0f
+    limiterOutL = 0.0f
+    limiterOutR = 0.0f
     crossfeedHistL = 0.0f
     crossfeedHistR = 0.0f
     delayBufferL.fill(0.0f, 0, lookaheadFrames)
@@ -543,6 +547,8 @@ class DownmixLimiterAudioProcessor : BaseAudioProcessor() {
 
   override fun onReset() {
     currentGain = 1.0f
+    limiterOutL = 0.0f
+    limiterOutR = 0.0f
     crossfeedHistL = 0.0f
     crossfeedHistR = 0.0f
     delayBufferL.fill(0.0f, 0, lookaheadFrames)

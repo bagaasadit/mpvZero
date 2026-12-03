@@ -876,11 +876,24 @@ class PlayerActivity :
       }
     }
     lifecycleScope.launch {
+      var lastObservedEnginePref: PlaybackEngineMode? = null
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         merge(
-          decoderPreferences.playbackEngine.changes(),
-          engineSelectionRequests,
-        ).collect { engine ->
+          decoderPreferences.playbackEngine.changes().map { it to false },
+          engineSelectionRequests.map { it to true },
+        ).collect { (engine, isExplicitRequest) ->
+          if (!isExplicitRequest) {
+            if (lastObservedEnginePref == null) {
+              lastObservedEnginePref = engine
+              return@collect
+            }
+            if (engine == lastObservedEnginePref) return@collect
+            lastObservedEnginePref = engine
+            val mediaId = PlaybackSession.queue.value.currentItem?.stableId ?: activeSaveMediaIdentifier
+            if (mediaId.isNotBlank() && manualEngineOverride?.first == mediaId) {
+              manualEngineOverride = null
+            }
+          }
           val currentQueueItem = PlaybackSession.queue.value.currentItem
           val effectiveEngine =
             when (engine) {
@@ -993,7 +1006,6 @@ class PlayerActivity :
                     // frame and the user sees a permanent paused icon.
                     PlaybackSession.setPropertyDouble("time-pos", outgoingPositionMs / 1000.0)
                     PlaybackSession.setPropertyBoolean("pause", !outgoingPlaying)
-                    if (outgoingPlaying) PlaybackSession.command("play")
                     setNativeVideoSurfaceVisible(false)
                     binding.player.visibility = View.VISIBLE
                     binding.player.alpha = 1f
@@ -1004,6 +1016,9 @@ class PlayerActivity :
                 binding.player.alpha = 0f
                 binding.player.visibility = View.GONE
                 if (ownsPlaybackSession()) {
+                  if (isBackgroundPlaybackSessionActive || MediaPlaybackService.isRunning()) {
+                    endBackgroundPlayback(handoffToActivity = true)
+                  }
                   // Native successfully took over rendering. Cleanly stop MPV so its background
                   // demuxer stops holding open network connections and competing for GDrive bandwidth.
                   PlaybackSession.stop(clearQueue = false)
@@ -1035,6 +1050,8 @@ class PlayerActivity :
               val queueItem = PlaybackSession.queue.value.currentItem
               val handoffIndex = PlaybackSession.queue.value.currentIndex
                 .takeIf { it in playlist.indices }
+              val baselineSessionGeneration = PlaybackSession.state.value.generation
+              isReady = false
               if (handoffIndex != null) {
                 loadPlaylistItemInternal(
                   index = handoffIndex,
@@ -1050,8 +1067,8 @@ class PlayerActivity :
                     ?: currentUri
                 val handoffPlayableSource = currentUri ?: handoffSource
                 currentPlayableUri = handoffPlayableSource
-                isReady = false
                 viewModel.onVideoLoadStarted()
+                PlaybackSession.stop(clearQueue = false)
                 startMediaLoad(
                   playableUri = handoffPlayableSource,
                   originalUri = handoffSource,
@@ -1061,18 +1078,26 @@ class PlayerActivity :
                   ),
                 )
               }
+              val handoffRequestGeneration = mediaRequestGeneration
               engineHandoffJob = lifecycleScope.launch {
                 // READY can be reached while the MPV SurfaceView is still being recreated after
                 // Native playback hid it. In that window MPV may keep audio running with vid=no;
-                // wait for the renderer surface as well before exposing MPV as the active engine.
+                // wait for the renderer surface and the new load generation before exposing MPV.
                 val ready = withTimeoutOrNull(15_000L) {
                   PlaybackSession.state.first {
-                    (it.phase == PlaybackPhase.READY || it.phase == PlaybackPhase.BACKGROUND) &&
-                      it.surfaceAttached
+                    !isCurrentMediaRequest(handoffRequestGeneration) ||
+                      (
+                        it.generation > baselineSessionGeneration &&
+                          (it.phase == PlaybackPhase.READY || it.phase == PlaybackPhase.BACKGROUND) &&
+                          it.surfaceAttached
+                      )
                   }
-                  true
+                  isCurrentMediaRequest(handoffRequestGeneration)
                 } == true
-                if (ready && ownsPlaybackSession() && activeEngineMode == PlaybackEngineMode.MPV) {
+                if (!isCurrentMediaRequest(handoffRequestGeneration) || activeEngineMode != PlaybackEngineMode.MPV) {
+                  return@launch
+                }
+                if (ready) {
                   // Native SurfaceView uses setZOrderMediaOverlay(true) for libass; alpha alone
                   // leaves its last frame composited on top of MPV. Hide the view fully so the
                   // media-overlay plane is removed and MPV video becomes visible.
@@ -1080,7 +1105,7 @@ class PlayerActivity :
                   binding.player.alpha = 1f
                   binding.player.visibility = View.VISIBLE
                   viewModel.setAmbientLifecycleActive(true)
-                } else if (!ready && ownsPlaybackSession() && activeEngineMode == PlaybackEngineMode.MPV) {
+                } else {
                   setNativeVideoSurfaceVisible(false)
                   binding.player.alpha = 1f
                   binding.player.visibility = View.VISIBLE
@@ -1088,7 +1113,7 @@ class PlayerActivity :
                 // Apply the captured state once after MPV is ready. Repeated time-pos writes
                 // during 4K/HDR handoff force repeated demuxer seeks and cause audible stalls.
                 delay(250L)
-                if (ownsPlaybackSession() && mpvInitialized && activeEngineMode == PlaybackEngineMode.MPV) {
+                if (isCurrentMediaRequest(handoffRequestGeneration) && mpvInitialized && activeEngineMode == PlaybackEngineMode.MPV) {
                   // Native and MPV do not share audio-track IDs or the Android audio session.
                   // Reassert MPV's automatic audio track and unmute after the new file is ready;
                   // doing this only before load is insufficient because file-loaded can recreate
@@ -1098,8 +1123,9 @@ class PlayerActivity :
                   // The load's PlaybackPositionRestoreOverride is applied by handleFileLoaded.
                   // Do not write time-pos again here: a second delayed seek flushes AudioTrack and
                   // can race the next engine/playlist request, leaving video playing silently.
-                  PlaybackSession.setPropertyBoolean("pause", !outgoingPlaying)
-                  if (outgoingPlaying) PlaybackSession.command("play")
+                  if (ready) {
+                    PlaybackSession.setPropertyBoolean("pause", !outgoingPlaying)
+                  }
                   if (playerPreferences.autoCropBlackBars.get()) {
                     viewModel.scheduleAutoCropAnalysis(force = true)
                   }
@@ -1130,8 +1156,26 @@ class PlayerActivity :
     }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
+        var lastPipReady: Boolean? = null
+        var lastPipPlaying: Boolean? = null
+        var lastPipWidth: Int? = null
+        var lastPipHeight: Int? = null
         nativeEngine.snapshot.collect { snapshot ->
           viewModel.setNativeTracks(snapshot)
+          if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+            val pipChanged =
+              lastPipReady != snapshot.isReady ||
+                lastPipPlaying != snapshot.isPlaying ||
+                lastPipWidth != snapshot.videoWidth ||
+                lastPipHeight != snapshot.videoHeight
+            if (pipChanged) {
+              lastPipReady = snapshot.isReady
+              lastPipPlaying = snapshot.isPlaying
+              lastPipWidth = snapshot.videoWidth
+              lastPipHeight = snapshot.videoHeight
+              pipHelper.updatePictureInPictureParams()
+            }
+          }
           val keepNativeScreenOn = snapshot.isPlaying || playerPreferences.keepScreenOnWhenPaused.get()
           binding.media3Player.keepScreenOn = keepNativeScreenOn
           if (keepNativeScreenOn) {
@@ -1870,9 +1914,9 @@ class PlayerActivity :
   private fun setupPipHelper() {
     pipHelper = MPVPipHelper(
       activity = this,
-      mpvView = player,
+      videoViewProvider = { if (isNativeEngineActive()) binding.media3Player else player },
       isAudioPlayer = { viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() },
-      isVideoLoaded = { isReady || isNativeEngineActive() },
+      isVideoLoaded = { isReady || (isNativeEngineActive() && nativeEngine.snapshot.value.isReady) },
       isNativeEngine = { isNativeEngineActive() },
       isPlaying = { if (isNativeEngineActive()) nativeEngine.currentPlayer.isPlaying else PlaybackSession.getPropertyBoolean("pause") == false },
       onPlay = { if (isNativeEngineActive()) nativeEngine.setPlaying(true) else PlaybackSession.setPropertyBoolean("pause", false) },
@@ -1997,7 +2041,7 @@ class PlayerActivity :
   private fun shouldEnterPipOnNavigation(): Boolean =
     PlayerLifecyclePolicy.shouldEnterPipOnNavigation(
       autoPipEnabled = playerPreferences.autoPiPOnNavigation.get(),
-      mediaReady = isReady,
+      mediaReady = isReady || (isNativeEngineActive() && nativeEngine.snapshot.value.isReady),
       isAudioMedia = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio(),
       isActivityUnavailable = isFinishing || isDestroyed || isUserFinishing,
       isAlreadyInPip = isInPictureInPictureMode,
@@ -2077,6 +2121,9 @@ class PlayerActivity :
         }
         if (ownsPlaybackSession) stopService(Intent(this, MediaPlaybackService::class.java))
         mediaPlaybackService = null
+        if (!MediaPlaybackService.isRunning()) {
+          AndroidCookieJar.clearPlaybackCookieFile(AndroidCookieJar.playbackCookieFile(this))
+        }
       } else if (keepBackgroundPlaybackAlive && serviceBound) {
         // Unbind but keep the service running for background audio
         runCatching { unbindService(serviceConnection) }
@@ -6262,6 +6309,8 @@ class PlayerActivity :
             androidCookieJar
               .exportForPlayback(cookieSource, AndroidCookieJar.playbackCookieFile(this@PlayerActivity))
               .onFailure { error -> Log.w(TAG, "Failed to prepare playback cookies", error) }
+          } else {
+            AndroidCookieJar.clearPlaybackCookieFile(AndroidCookieJar.playbackCookieFile(this@PlayerActivity))
           }
           ensureCurrentMediaRequest(requestGeneration)
           if (requestedQueueItem == null) {
@@ -6392,6 +6441,9 @@ class PlayerActivity :
       val subtitleNames = extractSubtitleStringArray(intent.extras ?: Bundle(), "subs.name", "subs.names", "subs.filename")
       withContext(Dispatchers.Main) {
         if (ownsPlaybackSession()) {
+          if (isBackgroundPlaybackSessionActive || MediaPlaybackService.isRunning()) {
+            endBackgroundPlayback(handoffToActivity = true)
+          }
           PlaybackSession.stop(clearQueue = false)
         }
         activeSaveMediaIdentifier = item.stableId
@@ -7360,10 +7412,11 @@ class PlayerActivity :
       return false
     }
 
+    var launchMpvHandoffLoad: (() -> Unit)? = null
     if (isNativeEngineActive()) {
-      // MediaPlaybackService is MPV-backed. Hand native playback to MPV before the service is
-      // started; otherwise the service and Media3 decode the same item independently and the
-      // Activity resumes with a stale native surface or no playable session.
+      // MediaPlaybackService is MPV-backed. Prepare the MPV handoff state now, and only trigger
+      // the asynchronous MPV media load after startForegroundService/bindService succeeds so a
+      // rejected background transition cannot leave MPV playing unpaused in the background.
       val nativePositionMs = nativeEngine.currentPlayer.currentPosition.coerceAtLeast(0L)
       val nativeWasPlaying = nativeEngine.currentPlayer.isPlaying
       val handoffId = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
@@ -7394,11 +7447,14 @@ class PlayerActivity :
         val queueItem = PlaybackSession.queue.value.currentItem
         val handoffIndex = PlaybackSession.queue.value.currentIndex.takeIf { it in playlist.indices }
         if (handoffIndex != null) {
-          loadPlaylistItemInternal(
-            index = handoffIndex,
-            saveCurrentPlaybackState = false,
-            positionRestoreOverride = handoffOverride,
-          )
+          launchMpvHandoffLoad = {
+            isReady = false
+            loadPlaylistItemInternal(
+              index = handoffIndex,
+              saveCurrentPlaybackState = false,
+              positionRestoreOverride = handoffOverride,
+            )
+          }
         } else {
           val handoffPlayableUri =
             currentPlayableUri?.takeIf { it.isNotBlank() }
@@ -7409,14 +7465,16 @@ class PlayerActivity :
               ?: extractUriFromIntent(intent)?.toString()
               ?: handoffPlayableUri
           if (!handoffPlayableUri.isNullOrBlank()) {
-            currentPlayableUri = handoffPlayableUri
-            isReady = false
-            viewModel.onVideoLoadStarted()
-            startMediaLoad(
-              playableUri = handoffPlayableUri,
-              originalUri = handoffOriginalUri,
-              positionRestoreOverride = handoffOverride,
-            )
+            launchMpvHandoffLoad = {
+              currentPlayableUri = handoffPlayableUri
+              isReady = false
+              viewModel.onVideoLoadStarted()
+              startMediaLoad(
+                playableUri = handoffPlayableUri,
+                originalUri = handoffOriginalUri,
+                positionRestoreOverride = handoffOverride,
+              )
+            }
           } else {
             awaitingNativeBackgroundHandoff = false
           }
@@ -7430,6 +7488,7 @@ class PlayerActivity :
     if (bindToActivity && serviceBound && mediaPlaybackService?.isForegroundReady() == true) {
       setActivityMediaSessionActive(false)
       isBackgroundPlaybackSessionActive = true
+      launchMpvHandoffLoad?.invoke()
       Log.d(TAG, "Service already bound, skipping start")
       return true
     }
@@ -7457,6 +7516,7 @@ class PlayerActivity :
       if (bindToActivity && !serviceBound) {
         if (!bindService(intent, serviceConnection, BIND_AUTO_CREATE)) {
           stopService(intent)
+          awaitingNativeBackgroundHandoff = false
           setActivityMediaSessionActive(true)
           Log.e(TAG, "Playback service rejected the bind request")
           return false
@@ -7465,9 +7525,11 @@ class PlayerActivity :
       } else {
         Log.d(TAG, "Service start initiated")
       }
+      launchMpvHandoffLoad?.invoke()
       if (serviceBound) awaitServiceMediaSessionOwnership()
       return true
     } catch (e: Exception) {
+      awaitingNativeBackgroundHandoff = false
       setActivityMediaSessionActive(true)
       Log.e(TAG, "Error starting/binding service", e)
       return false
@@ -8592,9 +8654,10 @@ class PlayerActivity :
           networkPlaylistPaths = items.map { it.url }
           networkPlaylistHeaders =
             items.map { item ->
+              val scopedRequestHeaders = PlaybackHttpHeaders.filterForTargetOrigin(uriString, item.url, requestHeaders)
               buildPlaybackHeaders(
                 Uri.parse(item.url),
-                requestHeaders,
+                scopedRequestHeaders,
                 item.userAgent?.let { mapOf("User-Agent" to it) }.orEmpty(),
               )
             }

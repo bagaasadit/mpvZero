@@ -313,7 +313,7 @@ object SubtitlesPreferencesScreen : Screen {
             PreferenceCard {
               val preferredLanguages by preferences.preferredLanguages.collectAsState()
               TextFieldPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_preferred_languages),
+                modifier = Modifier.settingsSearchTarget(R.string.pref_preferred_languages, SubtitlesPreferencesScreen),
                 value = preferredLanguages,
                 enabled = "slang" !in configOwnedOptions,
                 onValueChange = preferences.preferredLanguages::set,
@@ -774,7 +774,7 @@ object SubtitlesPreferencesScreen : Screen {
                                 modifier = Modifier.padding(vertical = 8.dp),
                               )
                             }
-                            items(freeItems.size, key = { freeItems[it].key }) { index ->
+                            items(freeItems.size, key = { "free:${freeItems[it].key}:$it" }) { index ->
                               val item = freeItems[index]
                               val checked = !wyzieSources.contains("all") && wyzieSources.contains(item.key)
                               Row(
@@ -836,7 +836,7 @@ object SubtitlesPreferencesScreen : Screen {
                                 modifier = Modifier.padding(vertical = 8.dp),
                               )
                             }
-                            items(paidItems.size, key = { paidItems[it].key }) { index ->
+                            items(paidItems.size, key = { "paid:${paidItems[it].key}:$it" }) { index ->
                               val item = paidItems[index]
                               val checked = !wyzieSources.contains("all") && wyzieSources.contains(item.key)
                               val isAvailable = item.available

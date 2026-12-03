@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
+import app.infinity.mpvz.utils.LogSanitizer
 import app.infinity.mpvz.utils.clipboard.SafeClipboard
 import app.infinity.mpvz.utils.startActivitySafely
 import kotlinx.coroutines.Dispatchers
@@ -445,7 +446,7 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
                     SafeClipboard.copyPlainText(
                       context = context,
                       label = "mpvzero_log_entry",
-                      text = formatDebugLogEntry(entry),
+                      text = LogSanitizer.redactSensitiveText(formatDebugLogEntry(entry)),
                     )
                   },
                 )
@@ -620,14 +621,16 @@ private fun buildDebugLogText(
   includeDeviceInfo: Boolean,
 ): String {
   if (entries.isEmpty()) return ""
-  return buildString {
-    if (includeDeviceInfo) {
-      appendLine(CrashActivity.collectDeviceInfo())
-      appendLine()
-      appendLine("Logcat:")
-    }
-    entries.forEach { entry -> appendLine(formatDebugLogEntry(entry)) }
-  }.trimEnd()
+  return LogSanitizer.redactSensitiveText(
+    buildString {
+      if (includeDeviceInfo) {
+        appendLine(CrashActivity.collectDeviceInfo())
+        appendLine()
+        appendLine("Logcat:")
+      }
+      entries.forEach { entry -> appendLine(formatDebugLogEntry(entry)) }
+    }.trimEnd(),
+  )
 }
 
 private suspend fun shareDebugLogs(

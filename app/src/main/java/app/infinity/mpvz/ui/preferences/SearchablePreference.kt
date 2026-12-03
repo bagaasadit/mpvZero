@@ -560,6 +560,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_decoder_engine_title,
+          keywords = listOf("engine", "playback", "mpv", "native", "media3", "auto", "hdr", "dolby vision"),
+          category = "Decoder",
+          screen = DecoderPreferencesScreen,
+          anchorItemIndex = 1,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_decoder_try_hw_dec_title,
           keywords = listOf("hardware", "decoding", "hw", "acceleration", "gpu"),
           category = "Decoder",
@@ -987,7 +996,7 @@ object SearchablePreferences {
       addSearchEntries(
         category = "Appearance",
         screen = PlayerControlsPreferencesScreen,
-        anchorItemIndex = 5,
+        anchorItemIndex = 4,
         SearchEntrySpec(R.string.pref_section_seekbar_style, listOf("seekbar", "style", "thick", "thin", "squiggly", "wavy")),
       )
       addSearchEntries(

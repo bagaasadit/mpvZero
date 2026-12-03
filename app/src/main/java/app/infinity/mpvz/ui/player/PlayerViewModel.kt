@@ -571,7 +571,10 @@ class PlayerViewModel : ViewModel(),
   private var nativeExternalSubtitleToggleListener: ((Int) -> Unit)? = null
   private var nativeAudioToggleListener: ((Int) -> Unit)? = null
   fun setNativeEngineActive(active: Boolean) {
-    nativeEngineActive.value = active
+    if (nativeEngineActive.value != active) {
+      nativeEngineActive.value = active
+      applyEqualizerMpvFilters(immediate = true)
+    }
   }
 
   fun setNativeTracks(snapshot: NativePlaybackSnapshot) {
@@ -970,6 +973,7 @@ class PlayerViewModel : ViewModel(),
     } else {
       // 2. MPV Lib pipeline: Disable Hardware AudioFx to prevent Double EQ stacking (+12dB distortion)
       audioEqualizerManager.disableIfInitialized()
+      if (!_isMpvCoreReady.value) return
 
       // Changing MPV "af" filter property during playback causes MPV to recreate audio filter graph.
       // Debouncing while dragging prevents audio stutter/breaking.
@@ -1671,24 +1675,26 @@ class PlayerViewModel : ViewModel(),
         audioPreferences.drcEnabled.changes(),
         audioPreferences.audioChannels.changes(),
         audioOutputRouter.outputRoute,
-      ) { _, _, channels, route -> Pair(channels, route) }.collect { (channels, route) ->
-        if (!_isMpvCoreReady.value) return@collect
-        val isSpeaker = route == AudioOutputType.Speaker
-        val effectiveChannels = if (channels == AudioChannels.AutoSafe) {
-          if (isSpeaker) AudioChannels.AutoSafe else AudioChannels.Stereo
-        } else {
-          channels
+        _isMpvCoreReady,
+      ) { _, _, channels, route, mpvReady -> Triple(channels, route, mpvReady) }
+        .collect { (channels, route, mpvReady) ->
+          if (!mpvReady) return@collect
+          val isSpeaker = route == AudioOutputType.Speaker
+          val effectiveChannels = if (channels == AudioChannels.AutoSafe) {
+            if (isSpeaker) AudioChannels.AutoSafe else AudioChannels.Stereo
+          } else {
+            channels
+          }
+          if (effectiveChannels != AudioChannels.ReverseStereo) {
+            PlaybackSession.setPropertyString("audio-channels", effectiveChannels.value)
+          }
+          applyEqualizerMpvFilters(immediate = true)
+          val routeChanged = lastHandledMpvRoute != null && lastHandledMpvRoute != route
+          lastHandledMpvRoute = route
+          if (routeChanged && !nativeEngineActive.value) {
+            runCatching { PlaybackSession.command("ao-reload") }
+          }
         }
-        if (effectiveChannels != AudioChannels.ReverseStereo) {
-          PlaybackSession.setPropertyString("audio-channels", effectiveChannels.value)
-        }
-        applyEqualizerMpvFilters(immediate = true)
-        val routeChanged = lastHandledMpvRoute != null && lastHandledMpvRoute != route
-        lastHandledMpvRoute = route
-        if (routeChanged) {
-          runCatching { PlaybackSession.command("ao-reload") }
-        }
-      }
     }
 
     // Apply adaptive buffer size for MPV cache

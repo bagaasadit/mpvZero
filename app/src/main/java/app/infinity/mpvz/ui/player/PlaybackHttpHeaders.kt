@@ -9,9 +9,13 @@
 
 package app.infinity.mpvz.ui.player
 
+import java.net.URI
+
 /** Header parsing and serialization shared by every HTTP playback entry point. */
 internal object PlaybackHttpHeaders {
   private val headerNamePattern = Regex("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+  private val crossOriginSensitiveHeaders =
+    setOf("authorization", "proxy-authorization", "cookie", "x-api-key", "api-key")
 
   fun fromFlatPairs(values: Array<String>?): Map<String, String> {
     if (values == null) return emptyMap()
@@ -41,6 +45,32 @@ internal object PlaybackHttpHeaders {
     headers: Map<String, String>,
     name: String,
   ): String? = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+  fun filterForTargetOrigin(
+    sourceUrl: String?,
+    targetUrl: String,
+    headers: Map<String, String>,
+  ): Map<String, String> {
+    if (headers.isEmpty()) return headers
+    val sourceOrigin = normalizedHttpOrigin(sourceUrl)
+    val targetOrigin = normalizedHttpOrigin(targetUrl)
+    if (sourceOrigin != null && sourceOrigin == targetOrigin) return headers
+    return headers.filterKeys { key -> key.lowercase() !in crossOriginSensitiveHeaders }
+  }
+
+  private fun normalizedHttpOrigin(rawUrl: String?): String? {
+    val uri = rawUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+    val port =
+      when {
+        uri.port > 0 -> uri.port
+        scheme == "https" -> 443
+        else -> 80
+      }
+    return "$scheme://$host:$port"
+  }
 
   fun userAgent(headers: Map<String, String>): String? = value(headers, "User-Agent")
 

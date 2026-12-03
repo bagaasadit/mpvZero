@@ -12,6 +12,7 @@ package app.infinity.mpvz.ui.player
 import android.util.Log
 import app.infinity.mpvz.network.SharedHttpClient
 import app.infinity.mpvz.network.awaitResponse
+import app.infinity.mpvz.utils.LogSanitizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -260,8 +261,8 @@ class ScriptCurlBridge(
     current: String,
     errors: List<String>,
   ): IllegalArgumentException {
-    val originalPreview = original.take(500)
-    val currentPreview = current.take(500)
+    val originalPreview = LogSanitizer.redactSensitiveText(original.take(500))
+    val currentPreview = LogSanitizer.redactSensitiveText(current.take(500))
 
     return IllegalArgumentException(
       buildString {
@@ -277,7 +278,7 @@ class ScriptCurlBridge(
           appendLine()
           appendLine("Parser attempts:")
           errors.takeLast(10).forEach {
-            appendLine("- $it")
+            appendLine("- ${LogSanitizer.redactSensitiveText(it)}")
           }
         }
       },

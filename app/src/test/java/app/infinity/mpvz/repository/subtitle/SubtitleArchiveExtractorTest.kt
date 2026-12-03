@@ -10,6 +10,7 @@
 package app.infinity.mpvz.repository.subtitle
 
 import java.io.ByteArrayOutputStream
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -104,5 +105,34 @@ class SubtitleArchiveExtractorTest {
       ),
     )
     assertNotNull(SubtitleArchiveExtractor.extractBest(zipExceeding64MbTotal))
+  }
+
+  @Test
+  fun extractsSubtitleAfterSmallJunkEntryAndAbortsQuicklyOnDeflatedBombEntry() {
+    val validSrt = "1\n00:00:01,000 --> 00:00:02,000\nClean subtitle\n".toByteArray()
+    val mixedNormal =
+      buildZip(
+        "README.txt" to "Some release notes\n".toByteArray(),
+        "movie.srt" to validSrt,
+      )
+    val extracted = SubtitleArchiveExtractor.extractBest(mixedNormal)
+    assertNotNull(extracted)
+    assertEquals("movie.srt", extracted!!.fileName)
+
+    val out = ByteArrayOutputStream()
+    ZipOutputStream(out).use { zip ->
+      zip.setLevel(Deflater.BEST_COMPRESSION)
+      zip.putNextEntry(ZipEntry("bomb.txt"))
+      val zeroChunk = ByteArray(1024 * 1024)
+      repeat(70) {
+        zip.write(zeroChunk)
+      }
+      zip.closeEntry()
+      zip.putNextEntry(ZipEntry("movie.srt"))
+      zip.write(validSrt)
+      zip.closeEntry()
+    }
+    val zipBombBytes = out.toByteArray()
+    assertNull(SubtitleArchiveExtractor.extractBest(zipBombBytes))
   }
 }

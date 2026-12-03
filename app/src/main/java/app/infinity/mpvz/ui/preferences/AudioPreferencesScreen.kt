@@ -118,7 +118,7 @@ object AudioPreferencesScreen : Screen {
             PreferenceCard {
               val preferredLanguages by preferences.preferredLanguages.collectAsState()
               TextFieldPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_preferred_languages),
+                modifier = Modifier.settingsSearchTarget(R.string.pref_preferred_languages, AudioPreferencesScreen),
                 value = preferredLanguages,
                 enabled = "alang" !in configOwnedOptions,
                 onValueChange = { preferences.preferredLanguages.set(it) },

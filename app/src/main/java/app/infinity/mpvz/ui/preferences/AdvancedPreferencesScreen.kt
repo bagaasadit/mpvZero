@@ -55,7 +55,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.util.fastJoinToString
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
 import androidx.documentfile.provider.DocumentFile
@@ -91,9 +90,6 @@ import me.zhanghai.compose.preference.SliderPreference
 import org.koin.compose.koinInject
 import java.io.File
 import java.util.Locale
-import kotlin.io.path.deleteIfExists
-import kotlin.io.path.outputStream
-import kotlin.io.path.readLines
 import kotlin.math.roundToInt
 
 private enum class AppLanguage(
@@ -229,10 +225,12 @@ object AdvancedPreferencesScreen : Screen {
         ActivityResultContracts.OpenDocumentTree(),
       ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        context.contentResolver.takePersistableUriPermission(
-          uri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
         val uriString = uri.toString()
         val previousStorageFolder = preferences.mpvConfStorageUri.get()
         if (subtitlesPreferences.fontsFolder.get() == previousStorageFolder) {
@@ -511,39 +509,49 @@ object AdvancedPreferencesScreen : Screen {
               // Load config files when storage location changes
               LaunchedEffect(mpvConfStorageLocation) {
                 if (mpvConfStorageLocation.isBlank()) return@LaunchedEffect
-                withContext(Dispatchers.IO) {
-                  val tempFile = kotlin.io.path.createTempFile()
-                  runCatching {
-                    val tree = DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri())
-                    val mpvConfFile = tree?.findFile("mpv.conf")
-                    if (mpvConfFile != null && mpvConfFile.exists()) {
-                      context.contentResolver.openInputStream(mpvConfFile.uri)?.copyTo(tempFile.outputStream())
-                      val content = tempFile.readLines().fastJoinToString("\n")
-                      preferences.mpvConf.set(content)
-                      File(context.filesDir, "mpv.conf").writeText(content)
-                      withContext(Dispatchers.Main) { mpvConf = content }
-                    }
+                val content =
+                  withContext(Dispatchers.IO) {
+                    runCatching {
+                      val tree = DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri())
+                      val mpvConfFile = tree?.findFile("mpv.conf")
+                      if (mpvConfFile != null && mpvConfFile.exists()) {
+                        context.contentResolver.openInputStream(mpvConfFile.uri)?.use { stream ->
+                          stream.bufferedReader(Charsets.UTF_8).readText()
+                        }?.also { text ->
+                          preferences.mpvConf.set(text)
+                          File(context.filesDir, "mpv.conf").writeText(text)
+                        }
+                      } else {
+                        null
+                      }
+                    }.getOrNull()
                   }
-                  tempFile.deleteIfExists()
+                if (content != null) {
+                  mpvConf = content
                 }
               }
 
               LaunchedEffect(mpvConfStorageLocation) {
                 if (mpvConfStorageLocation.isBlank()) return@LaunchedEffect
-                withContext(Dispatchers.IO) {
-                  val tempFile = kotlin.io.path.createTempFile()
-                  runCatching {
-                    val tree = DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri())
-                    val inputConfFile = tree?.findFile("input.conf")
-                    if (inputConfFile != null && inputConfFile.exists()) {
-                      context.contentResolver.openInputStream(inputConfFile.uri)?.copyTo(tempFile.outputStream())
-                      val content = tempFile.readLines().fastJoinToString("\n")
-                      preferences.inputConf.set(content)
-                      File(context.filesDir, "input.conf").writeText(content)
-                      withContext(Dispatchers.Main) { inputConf = content }
-                    }
+                val content =
+                  withContext(Dispatchers.IO) {
+                    runCatching {
+                      val tree = DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri())
+                      val inputConfFile = tree?.findFile("input.conf")
+                      if (inputConfFile != null && inputConfFile.exists()) {
+                        context.contentResolver.openInputStream(inputConfFile.uri)?.use { stream ->
+                          stream.bufferedReader(Charsets.UTF_8).readText()
+                        }?.also { text ->
+                          preferences.inputConf.set(text)
+                          File(context.filesDir, "input.conf").writeText(text)
+                        }
+                      } else {
+                        null
+                      }
+                    }.getOrNull()
                   }
-                  tempFile.deleteIfExists()
+                if (content != null) {
+                  inputConf = content
                 }
               }
 
@@ -755,7 +763,6 @@ object AdvancedPreferencesScreen : Screen {
 
               PreferenceDivider()
 
-              var mpvConf by remember { mutableStateOf(preferences.mpvConf.get()) }
               var isClearThumbsConfirmShown by remember { mutableStateOf(false) }
               val thumbnailRepository = koinInject<ThumbnailRepository>()
               var configCacheSize by remember { mutableStateOf(0L) }
@@ -764,47 +771,41 @@ object AdvancedPreferencesScreen : Screen {
               var fontsFileCount by remember { mutableStateOf(0) }
 
               LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) {
-                  // Config cache size
-                  val mpvConfFile = File(context.filesDir, "mpv.conf")
-                  val inputConfFile = File(context.filesDir, "input.conf")
-                  configCacheSize =
-                    run {
-                      var size = 0L
-                      if (mpvConfFile.exists()) size += mpvConfFile.length()
-                      if (inputConfFile.exists()) size += inputConfFile.length()
-                      size
-                    }
+                val (measuredConfigSize, measuredThumbSize, measuredFontsInfo) =
+                  withContext(Dispatchers.IO) {
+                    val mpvConfFile = File(context.filesDir, "mpv.conf")
+                    val inputConfFile = File(context.filesDir, "input.conf")
+                    var configSize = 0L
+                    if (mpvConfFile.exists()) configSize += mpvConfFile.length()
+                    if (inputConfFile.exists()) configSize += inputConfFile.length()
 
-                  // Thumbnail cache size
-                  thumbnailCacheSize =
-                    run {
-                      var size = 0L
-                      listOf(
-                        File(context.cacheDir, "thumbnails"),
-                        File(context.filesDir, "thumbnails"),
-                      ).forEach { dir ->
-                        if (dir.exists()) {
-                          dir.walkTopDown().filter { it.isFile }.forEach { size += it.length() }
-                        }
+                    var thumbSize = 0L
+                    listOf(
+                      File(context.cacheDir, "thumbnails"),
+                      File(context.filesDir, "thumbnails"),
+                    ).forEach { dir ->
+                      if (dir.exists()) {
+                        dir.walkTopDown().filter { it.isFile }.forEach { thumbSize += it.length() }
                       }
-                      size
                     }
 
-                  // Fonts cache size
-                  val fontsDir = File(context.filesDir, "fonts")
-                  if (fontsDir.exists()) {
-                    val fontFiles =
-                      fontsDir.listFiles()?.filter {
-                        it.isFile && it.name.lowercase().matches(".*\\.[ot]tf$".toRegex())
-                      } ?: emptyList()
-                    fontsFileCount = fontFiles.size
-                    fontsCacheSize = fontFiles.sumOf { it.length() }
-                  } else {
-                    fontsFileCount = 0
-                    fontsCacheSize = 0
+                    val fontsDir = File(context.filesDir, "fonts")
+                    val (fontCount, fontsSize) =
+                      if (fontsDir.exists()) {
+                        val fontFiles =
+                          fontsDir.listFiles()?.filter {
+                            it.isFile && it.name.lowercase().matches(".*\\.[ot]tf$".toRegex())
+                          } ?: emptyList()
+                        fontFiles.size to fontFiles.sumOf { it.length() }
+                      } else {
+                        0 to 0L
+                      }
+                    Triple(configSize, thumbSize, fontCount to fontsSize)
                   }
-                }
+                configCacheSize = measuredConfigSize
+                thumbnailCacheSize = measuredThumbSize
+                fontsFileCount = measuredFontsInfo.first
+                fontsCacheSize = measuredFontsInfo.second
               }
 
               Preference(
@@ -839,7 +840,6 @@ object AdvancedPreferencesScreen : Screen {
                       preferences.inputConf.delete()
                     }.onSuccess {
                       withContext(Dispatchers.Main) {
-                        mpvConf = ""
                         configCacheSize = 0L
                         Toast
                           .makeText(

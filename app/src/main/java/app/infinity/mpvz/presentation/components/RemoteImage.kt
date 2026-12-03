@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver
 import app.infinity.mpvz.network.awaitResponse
+import app.infinity.mpvz.network.readBytesBounded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -120,6 +121,7 @@ internal object RemoteImageLoader {
   // Search/catalog cards can be rendered at >1,024 px on dense phones and tablets.
   // Keep enough source detail for those cards while still bounding memory use.
   private const val MAX_IMAGE_DIMENSION = 2048
+  private const val MAX_IMAGE_BYTES = 16L * 1024L * 1024L
   private const val CACHE_DIRECTORY = "remote_images"
   private const val FAILURE_RETRY_MS = 30_000L
   private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -224,7 +226,7 @@ internal object RemoteImageLoader {
     return runCatching {
       client.newCall(request).awaitResponse().use { response ->
         if (!response.isSuccessful) return@use null
-        val bytes = response.body.bytes()
+        val bytes = response.body.readBytesBounded(MAX_IMAGE_BYTES)
         FileOutputStream(cacheFile).use { it.write(bytes) }
         decodeSampled(cacheFile)?.also { bitmap ->
           synchronized(memoryCache) { memoryCache.put(url, bitmap) }

@@ -15,6 +15,7 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import app.infinity.mpvz.network.awaitResponse
+import app.infinity.mpvz.network.readTextBounded
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.repository.subtitle.OnlineSubtitle
 import app.infinity.mpvz.repository.subtitle.OnlineSubtitleFileStore
@@ -22,6 +23,7 @@ import app.infinity.mpvz.repository.subtitle.OnlineSubtitleProvider
 import app.infinity.mpvz.repository.subtitle.OnlineSubtitleSearchRequest
 import app.infinity.mpvz.repository.subtitle.SubtitleProvider
 import app.infinity.mpvz.repository.subtitle.readBoundedSubtitleResponse
+import app.infinity.mpvz.utils.LogSanitizer
 import app.infinity.mpvz.utils.media.resolveSubtitleStorageDirectory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -310,6 +312,8 @@ object WyzieLanguages {
   val SORTED = ALL.toList().sortedBy { it.second }.toMap()
 }
 
+private const val MAX_API_RESPONSE_BYTES = 8L * 1024L * 1024L
+
 class WyzieSearchRepository(
   private val context: Context,
   private val client: OkHttpClient,
@@ -357,7 +361,7 @@ class WyzieSearchRepository(
             .build()
         client.newCall(request).awaitResponse().use { response ->
           if (!response.isSuccessful) throw IOException("Failed to fetch sources: ${response.code}")
-          val body = response.body.string()
+          val body = response.body.readTextBounded(MAX_API_RESPONSE_BYTES)
           val parsed = json.decodeFromString<WyzieSourcesResponse>(body)
           cachedSourcesResponse = parsed
           preferences.wyzieCachedSourcesJson.set(body)
@@ -628,7 +632,7 @@ class WyzieSearchRepository(
 
     val request = Request.Builder().url(url).build()
     client.newCall(request).awaitResponse().use { response ->
-      val responseBodyString = response.body.string()
+      val responseBodyString = response.body.readTextBounded(MAX_API_RESPONSE_BYTES)
       if (!response.isSuccessful) {
         // Wyzie API returns 400 when no subtitles are found for valid parameters
         if (response.code == 400 && responseBodyString.contains("No subtitles found", ignoreCase = true)) {
@@ -638,8 +642,8 @@ class WyzieSearchRepository(
         if (response.code == 400 && responseBodyString.contains("season and episode", ignoreCase = true)) {
           throw IOException("Please select both a Season and an Episode.")
         }
-        val safeUrl = url.replace(Regex("""([?&](?:api_?)?key=)[^&]*""", RegexOption.IGNORE_CASE), "$1REDACTED")
-        val safeBody = responseBodyString.take(256)
+        val safeUrl = LogSanitizer.redactUrlForLog(url)
+        val safeBody = LogSanitizer.redactSensitiveText(responseBodyString.take(256))
         val errorMsg = "Search failed: HTTP ${response.code} for URL: $safeUrl | Body: $safeBody"
         Log.e("WyzieSearchRepository", errorMsg)
         throw IOException(errorMsg)
@@ -658,7 +662,8 @@ class WyzieSearchRepository(
           }
         }
       } catch (e: Exception) {
-        Log.e("WyzieSearchRepository", "Failed to parse response: $responseBodyString", e)
+        val safePreview = LogSanitizer.redactSensitiveText(responseBodyString.take(256))
+        Log.e("WyzieSearchRepository", "Failed to parse response: $safePreview", e)
         emptyList()
       }
     }
@@ -745,7 +750,7 @@ class WyzieSearchRepository(
         val request = Request.Builder().url(url).build()
         client.newCall(request).awaitResponse().use { response ->
           if (!response.isSuccessful) throw IOException("Failed to get TV show details: ${response.code}")
-          val body = response.body.string()
+          val body = response.body.readTextBounded(MAX_API_RESPONSE_BYTES)
           Result.success(json.decodeFromString<WyzieTvShowDetails>(body))
         }
       } catch (cancellation: CancellationException) {
@@ -774,7 +779,7 @@ class WyzieSearchRepository(
         val request = Request.Builder().url(url).build()
         client.newCall(request).awaitResponse().use { response ->
           if (!response.isSuccessful) throw IOException("Failed to get season episodes: ${response.code}")
-          val body = response.body.string()
+          val body = response.body.readTextBounded(MAX_API_RESPONSE_BYTES)
           Result.success(json.decodeFromString<WyzieSeasonDetails>(body).episodes)
         }
       } catch (cancellation: CancellationException) {
@@ -796,7 +801,7 @@ class WyzieSearchRepository(
           .build()
       client.newCall(request).awaitResponse().use { response ->
         if (!response.isSuccessful) throw IOException("TMDB search failed: ${response.code}")
-        val body = response.body.string()
+        val body = response.body.readTextBounded(MAX_API_RESPONSE_BYTES)
         val results = json.decodeFromString<WyzieTmdbResponse>(body).results
         if (results.isEmpty()) throw IOException("TMDB search returned no results")
         return results
